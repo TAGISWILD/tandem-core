@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { postJson } from "./post-json";
 import { Avatar, Button, Input } from "@tandem/cinnabar-ui";
 import { useAction, ErrorNote } from "./ui";
 
@@ -120,4 +121,41 @@ function useOutsideClose(open: boolean, close: () => void) {
     };
   }, [open, close]);
   return ref;
+}
+
+/**
+ * Inbox link with the unread-mention count, refreshed every 15 s. When a new
+ * mention arrives and desktop notifications are allowed, shows one.
+ */
+export function InboxLink({ initial, active }: { initial: number; active: boolean }) {
+  const [count, setCount] = useState(initial);
+  const latest = useRef<number | null>(null);
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = (await postJson("/api/app/inbox.count", {})) as { n: number; latest: number | null; last: { author: string; repo: string; body: string } | null };
+        if (stop) return;
+        setCount(r.n);
+        if (latest.current !== null && r.latest && r.latest > latest.current && r.last && "Notification" in window && Notification.permission === "granted") {
+          new Notification(`${r.last.author} mentioned you in ${r.last.repo}`, { body: r.last.body, tag: `tandem-${r.latest}` });
+        }
+        latest.current = r.latest ?? latest.current ?? 0;
+      } catch {
+        // signed out or offline; try again next tick
+      }
+    };
+    void tick();
+    const id = setInterval(tick, 15_000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, []);
+  return (
+    <a href="/inbox" className={active ? "inbox-link is-active" : "inbox-link"} aria-label={count ? `Inbox, ${count} unread` : "Inbox"}>
+      Inbox
+      {count ? <span className="inbox-link__n">{count > 99 ? "99+" : count}</span> : null}
+    </a>
+  );
 }

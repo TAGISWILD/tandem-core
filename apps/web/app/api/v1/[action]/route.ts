@@ -38,12 +38,14 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
       const me = (await c.query("SELECT * FROM tandem_my_account()")).rows[0];
       const ws = (await c.query("SELECT slug::text FROM workspace")).rows[0];
       const repos = (await c.query("SELECT name FROM repo ORDER BY name")).rows.map((r) => r.name);
+      const agents = (await c.query("SELECT display_name FROM tandem_agents()")).rows.map((r) => r.display_name);
       const remote = typeof b.remote === "string" ? b.remote : "";
       const m = /\/git\/([a-z0-9-]+)\/([a-z0-9-]+?)(?:\.git)?\/?$/.exec(remote);
       return {
         principal: { id: who.principalId, name: me?.display_name, kind: who.kind },
         workspace: ws?.slug,
         repos,
+        agents,
         repo: m && m[1] === ws?.slug && repos.includes(m[2]) ? m[2] : null,
       };
     }),
@@ -130,6 +132,33 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
       const status = b.status === null ? null : str(b, "status", 20);
       await c.query("SELECT tandem_plan_run_update($1, $2, $3)", [str(b, "plan_id", 40), status, str(b, "note", 2000, false)]);
       return { ok: true };
+    }),
+
+  /** @mentions of these agents that no machine has answered yet (for `tandem run`). */
+  "mentions.pending": async (who, b) =>
+    as(who, async (c) => {
+      const repo = await repoId(c, str(b, "repo", 63)!);
+      const agents = Array.isArray(b.agents) ? b.agents.filter((a) => typeof a === "string").slice(0, 20) : [];
+      const r = await c.query("SELECT * FROM tandem_mentions_pending($1, $2)", [repo, agents]);
+      return { mentions: r.rows.map((m) => ({ ...m, message_id: Number(m.message_id) })) };
+    }),
+
+  "mention.claim": async (who, b) =>
+    as(who, async (c) => {
+      const ok = (await c.query("SELECT tandem_mention_claim($1, $2, $3) AS ok", [Number(b.message_id), str(b, "agent_id", 40), str(b, "runner", 120)])).rows[0].ok;
+      return { claimed: ok };
+    }),
+
+  /** Messages that mention you (any repo in this workspace) after a message id. */
+  inbox: async (who, b) =>
+    as(who, async (c) => {
+      const r = await c.query(
+        `SELECT m.id, r.name AS repo, p.display_name AS author, p.kind AS author_kind, m.body, m.created_at
+         FROM channel_message m JOIN repo r ON r.id = m.repo_id JOIN principal p ON p.id = m.author_id
+         WHERE $1::uuid = ANY (m.mentions) AND m.id > $2 ORDER BY m.id LIMIT 50`,
+        [who.principalId, Number(b.after_id) || 0],
+      );
+      return { messages: r.rows.map((m) => ({ ...m, id: Number(m.id) })) };
     }),
 
   "channel.read": async (who, b) =>

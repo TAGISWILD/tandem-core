@@ -4,6 +4,11 @@
  * it), starts a local agent on it in this clone, and reports back when the
  * agent exits. The agent ticks tasks itself over Tandem's MCP tools.
  *
+ * It also answers the channel: when someone @mentions an agent this machine
+ * can run (a Tandem agent named like "Claude" or "Codex"), it starts that
+ * agent to read the thread and reply as itself. When anyone @mentions you,
+ * it prints the message and shows a desktop notification.
+ *
  *   claude  ->  claude -p <prompt> --permission-mode acceptEdits, with Tandem's
  *               MCP tools and local git add/commit pre-approved (headless
  *               Claude can't ask, so anything else it needs must be allowed
@@ -25,6 +30,7 @@ export interface RunOptions {
   dryRun?: boolean;
   allow?: string[]; // extra tools headless Claude may use, e.g. "Bash(npm test:*)"
   intervalMs?: number;
+  mentions?: boolean; // answer @mentions of local agents (default on)
   log?: (line: string) => void;
 }
 
@@ -93,8 +99,30 @@ function runChild(bin: string, args: string[], cwd: string): Promise<number> {
   });
 }
 
-async function say(client: Api, repo: string, text: string): Promise<void> {
-  await client.call("channel.post", { repo, text, via: "tandem run" }).catch(() => {});
+/** Which local agent answers for a Tandem agent, by its name. */
+export function binForAgent(name: string): "claude" | "codex" | null {
+  return /claude/i.test(name) ? "claude" : /codex/i.test(name) ? "codex" : null;
+}
+
+export function mentionPrompt(repo: string, m: { agent_name: string; author: string; author_handle?: string; body: string }): string {
+  return [
+    `You are ${m.agent_name}, an agent in the Tandem repository "${repo}". ${m.author} mentioned you in the repo channel:`,
+    `
+"${m.body}"
+`,
+    `Read the recent channel (tandem_channel_read, repo "${repo}") and the board (tandem_board_get) for context.`,
+    `If you're asked to do something in this repository, do it, ticking any board tasks you work on with tandem_board_tick.`,
+    `Reply in the channel with tandem_channel_post, starting with @${m.author_handle ?? m.author.replace(/\s+/g, "")}. If you need a person's decision, @mention them by name and stop; they are notified.`,
+  ].join("\n");
+}
+
+function notify(title: string, body: string): void {
+  if (process.platform === "darwin") {
+    const esc = (t: string) => t.replace(/[\\"]/g, "\\$&").slice(0, 200);
+    execFile("osascript", ["-e", `display notification "${esc(body)}" with title "${esc(title)}" sound name "Glass"`], () => {});
+  } else if (process.platform === "linux") {
+    execFile("notify-send", [title, body.slice(0, 200)], () => {});
+  }
 }
 
 /** Current status of the plan's tasks, by id. */
@@ -118,6 +146,10 @@ export async function run(opts: RunOptions = {}): Promise<void> {
   const { repo, root, workspace } = await resolveRepo(client, process.cwd(), opts.repo);
   const host = os.hostname().replace(/\.local$/, "");
   log(`On call for ${workspace}/${repo} (${root}). Accepted plans start ${opts.cmd ? `\`${opts.cmd}\`` : opts.agent ? opts.agent : "Claude Code or Codex"} here.`);
+  const { agents = [] } = (await client.call("whoami", {}).catch(() => ({}))) as { agents?: string[] };
+  const answering = agents.filter((a) => binForAgent(a));
+  if (opts.mentions !== false && answering.length) log(`Answering @mentions of ${answering.join(", ")} in the channel. You get a notification when someone mentions you.`);
+  let lastInbox = 0;
 
   for (;;) {
     const { plans } = (await client.call("plans.ready", { repo }).catch((err) => {
@@ -142,7 +174,6 @@ export async function run(opts: RunOptions = {}): Promise<void> {
       const { claimed } = await client.call("plan.claim", { plan_id: plan.id, runner });
       if (!claimed) continue; // another machine got it first
       log(`▶ "${plan.title}" accepted. Starting ${runner}…`);
-      await say(client, repo, `Starting the plan "${plan.title}" with ${runner}.`);
 
       let stopped = false;
       const onSigint = () => {
@@ -168,9 +199,39 @@ export async function run(opts: RunOptions = {}): Promise<void> {
               ? "the agent ended without ticking any task; check its output, usually a permission it couldn't get"
               : `agent finished: ${done} of ${after!.size} tasks done`;
       await client.call("plan.run", { plan_id: plan.id, status: ok ? "finished" : "failed", note }).catch(() => {});
-      await say(client, repo, `${ok ? "Finished" : "Stopped"} the plan "${plan.title}" (${note}).`);
       log(`${ok ? "✓" : "✗"} "${plan.title}": ${note}`);
       if (stopped) process.exit(130);
+    }
+
+    // People: alert on new messages that mention whoever is signed in here.
+    const inbox = await client.call("inbox", { after_id: lastInbox }).catch(() => ({ messages: [] }));
+    for (const m of inbox.messages as { id: number; repo: string; author: string; body: string }[]) {
+      if (lastInbox > 0) {
+        log(`🔔 ${m.author} in ${m.repo}: ${m.body}`);
+        notify(`${m.author} mentioned you in ${m.repo}`, m.body);
+      }
+      lastInbox = Math.max(lastInbox, m.id);
+    }
+    if (lastInbox === 0) lastInbox = 1; // first pass only sets the watermark
+
+    // Agents: wake a local agent when someone mentions it.
+    if (opts.mentions !== false && !opts.dryRun) {
+      const runnable = agents.filter((a) => (opts.agent ? binForAgent(a) === opts.agent : binForAgent(a)));
+      const { mentions } = runnable.length
+        ? await client.call("mentions.pending", { repo, agents: runnable }).catch(() => ({ mentions: [] }))
+        : { mentions: [] };
+      for (const m of mentions as { message_id: number; agent_id: string; agent_name: string; author: string; author_handle: string; body: string }[]) {
+        const bin = binForAgent(m.agent_name);
+        if (!opts.cmd && (!bin || !(await has(bin)))) continue;
+        const command = commandFor(bin, opts.cmd, mentionPrompt(repo, m), opts.allow);
+        if (!command) continue;
+        const runner = `${command.label} on ${host}`;
+        const { claimed } = await client.call("mention.claim", { message_id: m.message_id, agent_id: m.agent_id, runner });
+        if (!claimed) continue;
+        log(`💬 ${m.author} mentioned ${m.agent_name}: "${m.body.slice(0, 80)}". Starting ${runner} to reply…`);
+        const code = await runChild(command.bin, command.args, root);
+        log(`${code === 0 ? "✓" : "✗"} ${m.agent_name} ${code === 0 ? "replied" : `exited with code ${code}`}`);
+      }
     }
 
     if (opts.once) return;

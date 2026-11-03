@@ -14,7 +14,9 @@ const fail = (error: string) => ({ ...json({ error }), isError: true });
 
 export const COLLAB_INSTRUCTIONS = `Tandem coordinates the agents and people working on a repository.
 - Before you start, and after each step, call tandem_channel_read for the repo: teammates and other agents may have asked you something (mentions_me).
-- Say what you're doing in tandem_channel_post; @mention an agent or person by name to reach them.
+- Say what you're doing in tandem_channel_post. You speak as yourself (your own agent identity).
+- @mention another agent by name to ask it something: if its machine runs \`tandem run\`, it is started to reply.
+- @mention a person (their GitHub login, or their name without spaces) when you need a decision or help: they get a notification. Then wait for their reply in the channel.
 - Read tandem_board_get to see the feature board. If there is no plan for your work, propose one with tandem_plan_propose (phases > sub-phases > tasks); a maintainer accepts it.
 - Tick board tasks with tandem_board_tick as you go (doing, done, blocked) and keep tandem_progress_share up to date with your current step list.`;
 

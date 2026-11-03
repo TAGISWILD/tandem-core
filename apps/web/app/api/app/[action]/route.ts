@@ -159,6 +159,23 @@ const actions: Record<string, (x: Ctx) => Promise<Result>> = {
     return { body: { plan_id: id } };
   },
 
+  "inbox.read": async ({ c, body }) => {
+    await c.query("SELECT tandem_inbox_mark_read($1)", [Number(body.upto) || 0]);
+    return { body: { ok: true } };
+  },
+  "inbox.count": async ({ c, session }) => {
+    const r = await c.query(
+      `SELECT count(*)::int AS n, max(m.id)::float8 AS latest,
+              (SELECT json_build_object('author', p.display_name, 'repo', r.name, 'body', left(m2.body, 200))
+               FROM channel_message m2 JOIN principal p ON p.id = m2.author_id JOIN repo r ON r.id = m2.repo_id
+               WHERE $1::uuid = ANY (m2.mentions) ORDER BY m2.id DESC LIMIT 1) AS last
+       FROM channel_message m WHERE $1::uuid = ANY (m.mentions)
+         AND m.id > coalesce((SELECT last_read_id FROM channel_read_state), 0)`,
+      [session.principalId],
+    );
+    return { body: r.rows[0] };
+  },
+
   "session.logout": async ({ c, session }) => {
     await c.query("SELECT tandem_revoke_token($1)", [session.tokenId]);
     return { body: { ok: true }, clear: true };

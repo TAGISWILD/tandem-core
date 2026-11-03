@@ -462,3 +462,76 @@ export async function channelData(session: Session, repoId: string): Promise<Cha
     }));
   });
 }
+
+// ── Mentions: who can be @mentioned, and your inbox ──────────────────
+
+export interface Mentionable {
+  handle: string;
+  name: string;
+  kind: "human" | "agent" | "group";
+  avatarUrl: string | null;
+}
+
+export async function mentionables(session: Session): Promise<Mentionable[]> {
+  return asSession(session, async (c) => {
+    const rows = (await c.query("SELECT * FROM tandem_members()")).rows;
+    const out: Mentionable[] = rows
+      .filter((m) => m.principal_id !== session.principalId)
+      .map((m) => ({
+        handle: m.kind === "human" && m.github_login ? m.github_login : String(m.display_name).replace(/\s+/g, ""),
+        name: m.display_name,
+        kind: m.kind === "agent" ? "agent" : "human",
+        avatarUrl: m.avatar_url,
+      }));
+    out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "agent" ? -1 : 1));
+    return [...out, { handle: "agents", name: "Every agent", kind: "group", avatarUrl: null }, { handle: "all", name: "Everyone", kind: "group", avatarUrl: null }];
+  });
+}
+
+export interface InboxItem {
+  id: number;
+  repo: string;
+  author: string;
+  authorKind: string;
+  via: string | null;
+  body: string;
+  at: string;
+  unread: boolean;
+}
+
+export async function inbox(session: Session): Promise<{ items: InboxItem[]; unread: number; latest: number }> {
+  return asSession(session, async (c) => {
+    const last = Number((await c.query("SELECT last_read_id FROM channel_read_state")).rows[0]?.last_read_id ?? 0);
+    const r = await c.query(
+      `SELECT m.id, r.name AS repo, p.display_name AS author, p.kind, m.via, m.body, m.created_at
+       FROM channel_message m JOIN repo r ON r.id = m.repo_id JOIN principal p ON p.id = m.author_id
+       WHERE $1::uuid = ANY (m.mentions) ORDER BY m.id DESC LIMIT 100`,
+      [session.principalId],
+    );
+    const items = r.rows.map((m) => ({
+      id: Number(m.id),
+      repo: m.repo,
+      author: m.author,
+      authorKind: m.kind,
+      via: m.via,
+      body: m.body,
+      at: m.created_at.toISOString(),
+      unread: Number(m.id) > last,
+    }));
+    return { items, unread: items.filter((i) => i.unread).length, latest: items[0]?.id ?? 0 };
+  });
+}
+
+export async function unreadMentions(session: Session): Promise<number> {
+  return asSession(session, async (c) =>
+    Number(
+      (
+        await c.query(
+          `SELECT count(*) FROM channel_message WHERE $1::uuid = ANY (mentions)
+           AND id > coalesce((SELECT last_read_id FROM channel_read_state), 0)`,
+          [session.principalId],
+        )
+      ).rows[0].count,
+    ),
+  );
+}

@@ -42,3 +42,17 @@ test("commands for each agent, and --cmd with or without {prompt}", () => {
   assert.deepEqual(commandFor(null, 'gemini --yolo -p {prompt}', "P"), { bin: "gemini", args: ["--yolo", "-p", "P"], label: "gemini" });
   assert.deepEqual(commandFor(null, "my-agent --fast", "P")!.args, ["--fast", "P"]);
 });
+
+import { binForAgent, mentionPrompt } from "../run.ts";
+
+test("mentions map to the local agent by name and ask it to reply as itself", () => {
+  assert.equal(binForAgent("Claude"), "claude");
+  assert.equal(binForAgent("codex-reviewer"), "codex");
+  assert.equal(binForAgent("Gemini"), null);
+  const p = mentionPrompt("test-one", { agent_name: "Codex", author: "Atharva Chauhan", body: "@Codex review the storage module" });
+  assert.match(p, /You are Codex/);
+  assert.match(p, /review the storage module/);
+  assert.match(p, /starting with @AtharvaChauhan/);
+  assert.match(mentionPrompt("r", { agent_name: "Codex", author: "Atharva Chauhan", author_handle: "tagiswild", body: "x" }), /starting with @tagiswild/);
+  assert.match(p, /tandem_channel_post/);
+});

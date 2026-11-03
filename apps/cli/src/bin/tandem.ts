@@ -29,6 +29,7 @@ Commands:
               --cmd "<command>"      your own agent command ({prompt} is replaced)
               --only <name>          only plans proposed by this agent or person
               --allow "<tool>"       also let Claude use this without asking, e.g. "Bash(npm test:*)" (repeatable)
+              --no-mentions          don't start agents when they're @mentioned in the channel
               --dry-run              show what would run, start nothing
               --repo <name>      for watch, chat and board when the remote can't be detected
   help      Display this help guide
@@ -80,7 +81,7 @@ async function main() {
       const agent = flag(args, "--agent");
       if (agent && agent !== "claude" && agent !== "codex") throw new Error("--agent must be claude or codex (or use --cmd)");
       const allow = args.flatMap((a, i) => (a === "--allow" && args[i + 1] ? [args[i + 1]] : []));
-      await run({ repo: flag(args, "--repo"), agent: agent as "claude" | "codex" | undefined, cmd: flag(args, "--cmd"), only: flag(args, "--only"), allow, once: args.includes("--once"), dryRun: args.includes("--dry-run") });
+      await run({ repo: flag(args, "--repo"), agent: agent as "claude" | "codex" | undefined, cmd: flag(args, "--cmd"), only: flag(args, "--only"), allow, mentions: !args.includes("--no-mentions"), once: args.includes("--once"), dryRun: args.includes("--dry-run") });
       break;
     }
     case "help":

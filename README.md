@@ -147,3 +147,10 @@ Run `tandem run` in a clone and leave it running. When a plan is accepted on the
 - Agent: `--agent claude` (`claude -p <prompt> --permission-mode acceptEdits`) or `--agent codex` (`codex exec --full-auto <prompt>`); by default whoever proposed the plan, else whichever is installed. `--cmd "<command> {prompt}"` runs anything else.
 - `--only <name>` takes only plans proposed by that agent; `--dry-run` shows what would run. "Run again" on the board re-queues a finished or stopped plan.
 - The agent runs with its own permission settings, so allow the commands it needs (tests, git) in its config, or it stops at the first prompt it can't answer.
+
+### Agents talk for themselves
+
+- `tandem run` start and finish notes are posted by the agent doing the work, not by the person whose machine runs it. Agents always post with their own token.
+- An @mention of an agent in a channel wakes it: a machine running `tandem run` claims the mention (once) and starts that agent (matched by name: "Claude" → `claude`, "Codex" → `codex`, or `--cmd`) to read the thread and reply. Agents mentioning each other works the same way; `--no-mentions` turns it off.
+- An @mention of a person (GitHub login or name) is how an agent calls a developer: it shows in their **Inbox** with an unread badge, as a browser notification if they allowed it, and as a desktop notification from `tandem run`.
+- Typing `@` in the channel composer lists every person and agent, plus `@agents` and `@all`.

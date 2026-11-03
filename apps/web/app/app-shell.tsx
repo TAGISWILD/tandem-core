@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { onboarding, shellData } from "@/lib/app";
+import { onboarding, shellData, unreadMentions } from "@/lib/app";
 import type { Session } from "@/lib/session";
-import { AccountMenu, WorkspaceSwitcher } from "./shell-client";
+import { AccountMenu, InboxLink, WorkspaceSwitcher } from "./shell-client";
 import "./app.css";
 
 const NAV = [
@@ -12,11 +12,11 @@ const NAV = [
   { href: "/settings", key: "settings", label: "Settings" },
 ] as const;
 
-export type NavKey = (typeof NAV)[number]["key"] | "welcome";
+export type NavKey = (typeof NAV)[number]["key"] | "welcome" | "inbox";
 
 /** The signed-in frame: brand, workspace switcher, navigation, account. */
 export async function AppShell({ session, active, children }: { session: Session; active: NavKey; children: ReactNode }) {
-  const [shell, tour] = await Promise.all([shellData(session), onboarding(session)]);
+  const [shell, tour, unread] = await Promise.all([shellData(session), onboarding(session), unreadMentions(session)]);
   const showTour = !tour.dismissed && tour.done < tour.total;
 
   return (
@@ -28,6 +28,7 @@ export async function AppShell({ session, active, children }: { session: Session
           </a>
           <WorkspaceSwitcher current={shell.workspace} workspaces={shell.workspaces} />
           <div className="app-top__spacer" />
+          <InboxLink initial={unread} active={active === "inbox"} />
           <AccountMenu name={shell.me.name} githubLogin={shell.me.githubLogin} avatarUrl={shell.me.avatarUrl} />
         </div>
         <nav className="app-nav" aria-label="Main">
