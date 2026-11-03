@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Avatar, Button, Input } from "@tandem/cinnabar-ui";
+import { Avatar, Badge, Button, Input, Select } from "@tandem/cinnabar-ui";
 import type { Agent } from "@/lib/app";
 import { AgentSetup } from "../setup-snippets";
 import { Ago, ConfirmButton, ErrorNote, SecretOnce, useAction } from "../ui";
@@ -41,7 +41,15 @@ export function CreateAgent(env: Env & { onCreated?: () => void }) {
   );
 }
 
-export function AgentRow({ agent, canManage, ...env }: { agent: Agent; canManage: boolean } & Env) {
+export function AgentRow({
+  agent,
+  canManage,
+  me,
+  isAdmin,
+  owners,
+  ...env
+}: { agent: Agent; canManage: boolean; me: string; isAdmin: boolean; owners: { id: string; name: string }[] } & Env) {
+  const canHandOver = canManage && (agent.ownerId === me || agent.ownerId === null || isAdmin);
   const [fresh, setFresh] = useState<string | null>(null);
   const { run, pending, error } = useAction<{ token: string }>();
 
@@ -63,6 +71,21 @@ export function AgentRow({ agent, canManage, ...env }: { agent: Agent; canManage
             Last active <Ago at={agent.lastUsedAt} />
           </span>
           <span className="mono">{agent.id.slice(0, 8)}</span>
+        </div>
+        <div className="list-row__meta agent-owner">
+          {canHandOver ? (
+            <Select
+              label="Runs on the machine of"
+              options={[...(agent.ownerId ? [] : [{ value: "", label: "Anyone (no owner)" }]), ...owners.map((o) => ({ value: o.id, label: o.id === me ? `${o.name} (you)` : o.name }))]}
+              value={agent.ownerId ?? ""}
+              disabled={pending}
+              onChange={(e) => e.target.value && void run("agent.owner", { agent_id: agent.id, owner_id: e.target.value })}
+            />
+          ) : (
+            <span>
+              Runs on {agent.ownerId === me ? "your" : agent.ownerName ? `${agent.ownerName}'s` : "any"} machine {agent.ownerId === me ? <Badge>yours</Badge> : null}
+            </span>
+          )}
         </div>
         {canManage && agent.tokens.length ? (
           <ul className="list">

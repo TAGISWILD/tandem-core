@@ -251,6 +251,8 @@ export async function members(session: Session): Promise<{ members: Member[]; in
 export interface Agent {
   id: string;
   name: string;
+  ownerId: string | null;
+  ownerName: string | null;
   joinedAt: string;
   activeTokens: number;
   lastUsedAt: string | null;
@@ -267,6 +269,8 @@ export async function agents(session: Session): Promise<Agent[]> {
       out.push({
         id: a.principal_id,
         name: a.display_name,
+        ownerId: a.owner_id,
+        ownerName: a.owner_name,
         joinedAt: a.joined_at.toISOString(),
         activeTokens: a.active_tokens,
         lastUsedAt: a.last_used_at?.toISOString() ?? null,

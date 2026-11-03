@@ -13,7 +13,7 @@
  *               MCP tools and local git add/commit pre-approved (headless
  *               Claude can't ask, so anything else it needs must be allowed
  *               in its own settings)
- *   codex   ->  codex exec --full-auto <prompt>
+ *   codex   ->  codex exec -s workspace-write <prompt>  (edits inside this clone only)
  *   --cmd   ->  your own command; {prompt} is replaced, else it's appended
  */
 
@@ -87,7 +87,7 @@ export function commandFor(agent: "claude" | "codex" | null, cmd: string | undef
       label: "Claude Code",
     };
   }
-  if (agent === "codex") return { bin: "codex", args: ["exec", "--full-auto", prompt], label: "Codex" };
+  if (agent === "codex") return { bin: "codex", args: ["exec", "-s", "workspace-write", prompt], label: "Codex" };
   return null;
 }
 

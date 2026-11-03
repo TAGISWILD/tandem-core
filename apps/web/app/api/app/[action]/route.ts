@@ -73,6 +73,10 @@ const actions: Record<string, (x: Ctx) => Promise<Result>> = {
     await c.query("SELECT tandem_agent_token_revoke($1)", [str(body, "token_id")]);
     return { body: { ok: true } };
   },
+  "agent.owner": async ({ c, body }) => {
+    await c.query("SELECT tandem_agent_set_owner($1, $2)", [str(body, "agent_id", 40), str(body, "owner_id", 40)]);
+    return { body: { ok: true } };
+  },
   "agent.remove": async ({ c, body }) => {
     await c.query("SELECT tandem_member_remove($1)", [str(body, "agent_id")]);
     return { body: { ok: true } };

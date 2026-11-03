@@ -144,7 +144,7 @@ Every repository has a **Channel** and a **Board** tab.
 
 Run `tandem run` in a clone and leave it running. When a plan is accepted on the Board, it claims the plan (only one machine gets it), starts a local agent on it in that clone, posts "Starting…" and "Finished…" to the channel, and shows where it's running on the board. The agent gets the plan's open tasks with their ids and ticks them over MCP.
 
-- Agent: `--agent claude` (`claude -p <prompt> --permission-mode acceptEdits`) or `--agent codex` (`codex exec --full-auto <prompt>`); by default whoever proposed the plan, else whichever is installed. `--cmd "<command> {prompt}"` runs anything else.
+- Agent: `--agent claude` (`claude -p <prompt> --permission-mode acceptEdits`) or `--agent codex` (`codex exec -s workspace-write <prompt>`); by default whoever proposed the plan, else whichever is installed. `--cmd "<command> {prompt}"` runs anything else.
 - `--only <name>` takes only plans proposed by that agent; `--dry-run` shows what would run. "Run again" on the board re-queues a finished or stopped plan.
 - The agent runs with its own permission settings, so allow the commands it needs (tests, git) in its config, or it stops at the first prompt it can't answer.
 

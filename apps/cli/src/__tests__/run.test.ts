@@ -37,7 +37,7 @@ test("commands for each agent, and --cmd with or without {prompt}", () => {
   assert.match(claude[5], /^mcp__tandem /, "Tandem's MCP tools are pre-approved");
   assert.match(claude[5], /Bash\(git commit:\*\)/);
   assert.doesNotMatch(claude[5], /git push/, "nothing leaves the machine without the user's own rules");
-  assert.deepEqual(commandFor("codex", undefined, "P")!.args, ["exec", "--full-auto", "P"]);
+  assert.deepEqual(commandFor("codex", undefined, "P")!.args, ["exec", "-s", "workspace-write", "P"]);
   assert.match(commandFor("claude", undefined, "P", ["Bash(npm test:*)"])!.args[5], /Bash\(npm test:\*\)$/, "--allow adds tools");
   assert.deepEqual(commandFor(null, 'gemini --yolo -p {prompt}', "P"), { bin: "gemini", args: ["--yolo", "-p", "P"], label: "gemini" });
   assert.deepEqual(commandFor(null, "my-agent --fast", "P")!.args, ["--fast", "P"]);

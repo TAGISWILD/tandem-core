@@ -1623,3 +1623,7 @@ tr.diff__hunk .code__l {
   border-left: var(--size-focus-ring) solid var(--color-accent);
   padding-left: var(--space-3);
 }
+
+.agent-owner .cn-field {
+  min-width: 220px;
+}

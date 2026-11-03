@@ -38,7 +38,8 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
       const me = (await c.query("SELECT * FROM tandem_my_account()")).rows[0];
       const ws = (await c.query("SELECT slug::text FROM workspace")).rows[0];
       const repos = (await c.query("SELECT name FROM repo ORDER BY name")).rows.map((r) => r.name);
-      const agents = (await c.query("SELECT display_name FROM tandem_agents()")).rows.map((r) => r.display_name);
+      // Agents this machine answers for: the caller's own, plus any without an owner.
+      const agents = (await c.query("SELECT display_name FROM tandem_agents() WHERE owner_id IS NULL OR owner_id = $1", [who.principalId])).rows.map((r) => r.display_name);
       const remote = typeof b.remote === "string" ? b.remote : "";
       const m = /\/git\/([a-z0-9-]+)\/([a-z0-9-]+?)(?:\.git)?\/?$/.exec(remote);
       return {
@@ -103,9 +104,7 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
       const repo = await repoId(c, str(b, "repo", 63)!);
       const plans = (
         await c.query(
-          `SELECT b.id::text, b.title, b.summary, p.display_name AS proposed_by, p.kind AS proposer_kind, b.decided_at
-           FROM board_plan b JOIN principal p ON p.id = b.proposed_by
-           WHERE b.repo_id = $1 AND b.status = 'accepted' AND b.run_status IS NULL ORDER BY b.decided_at`,
+          "SELECT id::text, title, summary, proposed_by, proposer_kind, decided_at FROM tandem_plans_ready($1)",
           [repo],
         )
       ).rows;
