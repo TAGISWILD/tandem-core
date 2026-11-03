@@ -1,18 +1,22 @@
 {
   "name": "@tandem/events-gw",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Placeholder WebSocket gateway for /api/events. Owned by Antigravity (PLAN.md §9); this stub only exists so ingress routing can be verified.",
+  "description": "Real-time Event Broker, WebSocket Gateway (/api/events), and Telemetry Store (PLAN.md §9)",
   "type": "module",
   "scripts": {
-    "start": "node src/server.ts",
+    "start": "node --experimental-strip-types src/server.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@tandem/events": "workspace:*",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.1",
     "ws": "8.22.1"
   },
   "devDependencies": {
     "@types/node": "26.6.6",
+    "@types/pg": "^8.11.10",
     "@types/ws": "8.18.1",
     "typescript": "5.9.3"
   }

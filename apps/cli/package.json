@@ -1,0 +1,23 @@
+{
+  "name": "@tandem/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tandem Developer CLI and Git Credential Helper (PLAN.md §9)",
+  "bin": {
+    "tandem": "./dist/bin/tandem.js",
+    "git-credential-tandem": "./dist/bin/git-credential-tandem.js"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tandem/events": "workspace:*",
+    "@tandem/worktree": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "^5.8.0"
+  }
+}

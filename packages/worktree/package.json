@@ -1,0 +1,28 @@
+{
+  "name": "@tandem/worktree",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cross-platform Git worktree isolation, process mutex, vectorized argv execution, and pre-push blob guard for Tandem (PLAN.md §9)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tandem/events": "workspace:*",
+    "proper-lockfile": "^4.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/proper-lockfile": "^4.1.4",
+    "typescript": "^5.8.0"
+  }
+}
