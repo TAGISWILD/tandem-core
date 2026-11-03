@@ -33,7 +33,7 @@ fly ips allocate-v6 -a tandem-staging-edge
 for app in web mcp git events; do fly ips allocate-v6 --private -a "tandem-staging-$app"; done
 
 # 2. Git volume (single Machine, PLAN.md §1).
-fly volumes create tandem_repos -a tandem-staging-git -r bom -s 10
+fly volumes create tandem_repos -a tandem-staging-git -r sin -s 10
 
 # 3. Secrets: one git-ignored file per app (template: .env.staging.example),
 #    each with that app's own Neon login (tandem_git, tandem_mcp, ...).

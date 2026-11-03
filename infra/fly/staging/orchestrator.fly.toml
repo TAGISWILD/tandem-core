@@ -2,7 +2,7 @@
 # (Neon login tandem_orch), plus each upstream link's env:NAME_* credentials.
 #   fly deploy . -c infra/fly/staging/orchestrator.fly.toml
 app = "tandem-staging-orch"
-primary_region = "bom"
+primary_region = "sin"
 
 [build]
   dockerfile = "../../docker/rust.Dockerfile"

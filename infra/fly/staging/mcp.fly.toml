@@ -1,7 +1,7 @@
 # Private (Flycast only). Secrets: DATABASE_URL (Neon login tandem_mcp, sslmode=require).
 #   fly deploy . -c infra/fly/staging/mcp.fly.toml
 app = "tandem-staging-mcp"
-primary_region = "bom"
+primary_region = "sin"
 
 [build]
   dockerfile = "../../docker/node.Dockerfile"

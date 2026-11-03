@@ -3,7 +3,7 @@
 #   fly volumes create tandem_repos -a tandem-staging-git -r bom -s 10
 #   fly deploy . -c infra/fly/staging/git.fly.toml
 app = "tandem-staging-git"
-primary_region = "bom"
+primary_region = "sin"
 
 [build]
   dockerfile = "../../docker/rust.Dockerfile"

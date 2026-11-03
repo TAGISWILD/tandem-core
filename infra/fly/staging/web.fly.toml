@@ -2,7 +2,7 @@
 # Deploy from the repo root:
 #   fly deploy . -c infra/fly/staging/web.fly.toml
 app = "tandem-staging-web"
-primary_region = "bom"
+primary_region = "sin"
 
 [build]
   dockerfile = "../../../apps/web/Dockerfile"

@@ -2,7 +2,7 @@
 # TANDEM_BOOTSTRAP_TOKEN, REDIS_URL.
 #   fly deploy . -c infra/fly/staging/events.fly.toml
 app = "tandem-staging-events"
-primary_region = "bom"
+primary_region = "sin"
 
 [build]
   dockerfile = "../../docker/node.Dockerfile"

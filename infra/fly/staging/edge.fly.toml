@@ -1,7 +1,7 @@
 # Public edge for staging. Deploy from the repo root:
 #   fly deploy . -c infra/fly/staging/edge.fly.toml
 app = "tandem-staging-edge"
-primary_region = "bom"
+primary_region = "sin"
 
 [build]
   dockerfile = "../../nginx/Dockerfile"
@@ -12,7 +12,7 @@ primary_region = "bom"
   TANDEM_RESOLVER_IPV6 = "on"
   TANDEM_PUBLIC_HOST = "tandem-staging.ethiccode.in"
   TANDEM_GIT_HOST = "git.tandem-staging.ethiccode.in"
-  TANDEM_REQUIRE_CLOUDFLARE = "1"
+  TANDEM_REQUIRE_CLOUDFLARE = "0"
   TANDEM_WEB_UPSTREAM = "tandem-staging-web.flycast"
   TANDEM_EVENTS_UPSTREAM = "tandem-staging-events.flycast"
   TANDEM_GIT_UPSTREAM = "tandem-staging-git.flycast"
