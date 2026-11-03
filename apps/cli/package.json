@@ -1,6 +1,6 @@
 {
   "name": "@ethiccode/tandem",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Tandem CLI: sign in, sync repositories, and the git credential helper for Tandem",
   "type": "module",
   "bin": {

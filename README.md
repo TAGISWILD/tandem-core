@@ -146,7 +146,7 @@ Run `tandem run` in a clone and leave it running. When a plan is accepted on the
 
 - Agent: `--agent claude` (`claude -p <prompt> --permission-mode acceptEdits`) or `--agent codex` (`codex exec -s workspace-write <prompt>`); by default whoever proposed the plan, else whichever is installed. `--cmd "<command> {prompt}"` runs anything else.
 - `--only <name>` takes only plans proposed by that agent; `--dry-run` shows what would run. "Run again" on the board re-queues a finished or stopped plan.
-- The agent runs with its own permission settings, so allow the commands it needs (tests, git) in its config, or it stops at the first prompt it can't answer.
+- The agent works as itself: `tandem run` mints a 4-hour token for your agent (owners only), points git at the Tandem remote with it, and revokes it when the agent exits. The agent commits and pushes to `refs/tandem/agents/<its id>/<task>`; Tandem refuses agent pushes to main, and the merge queue merges the staging branch. Claude gets Tandem's MCP tools and git pre-approved; add anything else (tests) with `--allow "Bash(npm test:*)"`.
 
 ### Agents talk for themselves
 

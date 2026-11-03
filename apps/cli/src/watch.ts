@@ -72,16 +72,17 @@ function git(cwd: string, args: string[]): Promise<string> {
 }
 
 /** The Tandem repo this directory belongs to, from its git remotes (or --repo). */
-export async function resolveRepo(client: Api, cwd: string, explicit?: string): Promise<{ repo: string; root: string; workspace: string }> {
+export async function resolveRepo(client: Api, cwd: string, explicit?: string): Promise<{ repo: string; root: string; workspace: string; remote: string | null }> {
   const root = await git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => cwd);
   const remotes = (await git(root, ["remote", "-v"]).catch(() => "")).split("\n").map((l) => l.split(/\s+/)[1]).filter(Boolean);
   for (const remote of explicit ? [""] : [...new Set(remotes)]) {
     const who = await client.call("whoami", { remote });
     if (explicit) {
       if (!who.repos.includes(explicit)) throw new Error(`no repository "${explicit}" in ${who.workspace}`);
-      return { repo: explicit, root, workspace: who.workspace };
+      const match = remotes.find((r) => r.includes(`/git/${who.workspace}/${explicit}`)) ?? null;
+      return { repo: explicit, root, workspace: who.workspace, remote: match };
     }
-    if (who.repo) return { repo: who.repo, root, workspace: who.workspace };
+    if (who.repo) return { repo: who.repo, root, workspace: who.workspace, remote };
   }
   throw new Error("this directory isn't a clone of a Tandem repository; pass --repo <name>");
 }

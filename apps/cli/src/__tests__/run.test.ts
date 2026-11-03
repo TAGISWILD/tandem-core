@@ -36,8 +36,8 @@ test("commands for each agent, and --cmd with or without {prompt}", () => {
   assert.equal(claude[4], "--allowedTools");
   assert.match(claude[5], /^mcp__tandem /, "Tandem's MCP tools are pre-approved");
   assert.match(claude[5], /Bash\(git commit:\*\)/);
-  assert.doesNotMatch(claude[5], /git push/, "nothing leaves the machine without the user's own rules");
-  assert.deepEqual(commandFor("codex", undefined, "P")!.args, ["exec", "-s", "workspace-write", "P"]);
+  assert.match(claude[5], /Bash\(git push:\*\)/, "pushes are allowed: the server only accepts the agent's staging branch");
+  assert.deepEqual(commandFor("codex", undefined, "P")!.args, ["exec", "-s", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "P"]);
   assert.match(commandFor("claude", undefined, "P", ["Bash(npm test:*)"])!.args[5], /Bash\(npm test:\*\)$/, "--allow adds tools");
   assert.deepEqual(commandFor(null, 'gemini --yolo -p {prompt}', "P"), { bin: "gemini", args: ["--yolo", "-p", "P"], label: "gemini" });
   assert.deepEqual(commandFor(null, "my-agent --fast", "P")!.args, ["--fast", "P"]);
@@ -55,4 +55,17 @@ test("mentions map to the local agent by name and ask it to reply as itself", ()
   assert.match(p, /starting with @AtharvaChauhan/);
   assert.match(mentionPrompt("r", { agent_name: "Codex", author: "Atharva Chauhan", author_handle: "tagiswild", body: "x" }), /starting with @tagiswild/);
   assert.match(p, /tandem_channel_post/);
+});
+
+import { gitEnvFor, pushInstructions, CLAUDE_ALLOWED } from "../run.ts";
+
+test("the agent pushes as itself, to its staging branch only", () => {
+  const env = gitEnvFor("https://tandem-git-staging.ethiccode.in/git/tagiswild/test-one.git", { token: "tdm_agent_x", token_id: "t", agent_id: "a1" });
+  assert.equal(env.GIT_CONFIG_KEY_0, "http.https://tandem-git-staging.ethiccode.in/.extraHeader");
+  assert.equal(env.GIT_CONFIG_VALUE_0, "Authorization: Bearer tdm_agent_x");
+  assert.equal(env.GIT_TERMINAL_PROMPT, "0");
+  assert.deepEqual(gitEnvFor(null, null), { GIT_TERMINAL_PROMPT: "0" });
+  assert.match(pushInstructions("a1", "habit-tracker"), /git push origin HEAD:refs\/tandem\/agents\/a1\/habit-tracker/);
+  assert.match(pushInstructions("a1", "x"), /never push to main/);
+  assert.ok(CLAUDE_ALLOWED.includes("Bash(git push:*)") && CLAUDE_ALLOWED.includes("Bash(git checkout:*)"));
 });

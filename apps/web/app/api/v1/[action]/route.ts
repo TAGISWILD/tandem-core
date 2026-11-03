@@ -1,7 +1,7 @@
 import { sqlError } from "@/lib/app";
 import { tx } from "@/lib/db";
 import { HttpError, handler, json, readJson } from "@/lib/http";
-import { sha256 } from "@/lib/secrets";
+import { newSecret, sha256 } from "@/lib/secrets";
 
 /**
  * Token API for the CLI (`tandem watch`, `tandem msg`) and scripts:
@@ -170,6 +170,26 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
         str(b, "machine_id", 64), str(b, "host", 80), str(b, "os", 20), str(b, "arch", 20),
         num(b.cpu), num(b.memory), agents, mode, str(b, "repo", 63, false), str(b, "busy", 200, false),
       ]);
+      return { ok: true };
+    }),
+
+  /**
+   * A 4-hour token for one of your agents, so the agent `tandem run` starts
+   * pushes and calls MCP as itself. Revoke it with agent.session_end.
+   */
+  "agent.session": async (who, b) =>
+    as(who, async (c) => {
+      const name = str(b, "agent", 40)!;
+      const agent = (await c.query("SELECT principal_id::text FROM tandem_agents() WHERE lower(display_name) = lower($1)", [name])).rows[0];
+      if (!agent) throw new HttpError(404, "not_found", `no agent named "${name}" in this workspace`);
+      const secret = newSecret("tdm_agent");
+      const t = (await c.query("SELECT * FROM tandem_agent_run_token($1, $2, $3)", [agent.principal_id, secret.hash, str(b, "label", 80, false) ?? "tandem run"])).rows[0];
+      return { token: secret.value, token_id: t.token_id, agent_id: agent.principal_id, expires_at: t.expires_at };
+    }),
+
+  "agent.session_end": async (who, b) =>
+    as(who, async (c) => {
+      await c.query("SELECT tandem_agent_token_revoke($1)", [str(b, "token_id", 40)]);
       return { ok: true };
     }),
 
