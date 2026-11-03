@@ -5,7 +5,7 @@ members = ["crates/merge-engine", "services/git-http", "services/orchestrator"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.97"
 license = "LicenseRef-Proprietary"
 publish = false
 
@@ -13,11 +13,17 @@ publish = false
 anyhow = "1"
 axum = "0.8"
 base64 = "0.22"
+diffy = "0.5.2"
 futures-util = "0.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 subtle = "2.6"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "io-util", "signal", "fs"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tracing = "0.1"
+tree-sitter = "0.27.1"
+tree-sitter-python = "0.25.0"
+tree-sitter-typescript = "0.23.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [profile.release]

@@ -1,6 +1,6 @@
 # Tandem — System Design, DevOps & AST/UI Implementation Plan
 
-Status: **Rev. 3 — APPROVED for Phase 0 and Phase 1** (review of rev. 2, 2026-11-03).
+Status: **Rev. 3.** Phases 0–1 done. Phase 2 (data plane, WebAuthn, AST core) is built on branch `phase-2`; see "Phase 2 status" below.
 Rev. 2 changes: GitLab support and customer-repo sync (D7, §8.0), Firecracker/gVisor tiers (D6, §4.5), and `sand`/`rausch` adopted as public token names (D1, §3.2).
 Rev. 3 changes:
 - D1–D7 finalized.
@@ -100,6 +100,44 @@ Phase 2 also delivers the auth from §5.1:
 - `tandem login` works end to end with a platform passkey.
 - A replayed or expired code is rejected.
 - Downgrading a role takes effect on the next request.
+
+#### Phase 2 status (2026-11-03)
+
+**Built and tested:**
+
+- **Migrations** (`db/migrations`, dbmate): tenancy and RBAC, the event store, auth, and leases.
+  - `scripts/test-db.sh` runs them up → down → up, then 41 security assertions and a 200-way lease race (exactly 1 grant).
+- **WebAuthn and CLI login:**
+  - RP endpoints, `/register` (first passkey via invite), `/cli/auth`, and the PKCE code exchange.
+  - `apps/web/test/auth-e2e.ts` drives all of it through the edge with a software P-256 authenticator: 25 checks, including replayed assertions, forged signatures, wrong PKCE verifiers, burned codes, regressed counters and bad origins.
+- **Merge engine** (`crates/merge-engine`):
+  - Tree-sitter extraction for TS, TSX and Python, the 3-way matcher, and byte-range splicing.
+  - Recursive merging of class and interface bodies, union of import specifiers, and Python decorator order rules.
+  - Re-parse validation and line-merge fallbacks.
+  - `tandem-merge` git merge driver.
+  - 30 tests, plus `tests/git-driver.sh`, a fixture where stock git conflicts and the driver merges cleanly.
+
+**Deviations from the sketches in §5 (all intentional):**
+
+- **`event.seq`** comes from a sequence. PG16 doesn't allow identity columns on partitioned tables.
+- **Per-stream versions and the hash chain** live in `event_stream`, guarded by a row lock. A `UNIQUE (stream, version)` can't span monthly partitions.
+- **The outbox cursor is `(tx xid8, seq)`**, read below the snapshot xmin through `tandem_events_since()`.
+  - A plain `seq > last` cursor permanently skips events that commit out of `seq` order.
+  - **Antigravity:** `outbox-consumer.ts` needs to switch to this read (see `db/README.md`).
+- **Extra tables:** `role_scope` (the scope cap per role), `principal_invite` (first registration), `webauthn_challenge` and `cli_auth_request`.
+- **Extra token kind:** `web_session`, for browser sessions.
+- **Pre-auth access** goes only through `SECURITY DEFINER` functions. `tandem_app` can't read token hashes, challenges or codes.
+- **Rust toolchain** is 1.97, because `tree-sitter` 0.27 needs 1.90 or newer.
+
+**Still open in Phase 2:**
+
+- **Token lookup in the services.** git-http, mcp and events-gw still use `TANDEM_BOOTSTRAP_TOKEN`. Switching them to `tandem_authenticate()` is next.
+- **The CLI in `apps/cli`** (Antigravity) still reads `?token=` from its loopback callback. It must use the §5.1 contract instead:
+  1. Open `/cli/auth?port=&state=&code_challenge=<S256>&scopes=&device_label=`.
+  2. Receive `?code=&state=` on the loopback callback.
+  3. Exchange it with `POST /api/auth/cli/token {code, code_verifier}`, which returns `access_token`.
+- **TS decorators** are still merged as text within their entity. Python already follows the §6.4 order rules.
+- **Merge corpus.** The 500-scenario corpus and the sandbox typecheck gate (§6.7) belong to Phase 4 proper.
 
 ### Phase 3 — Self-tracking bootstrap (week 3)
 See §7. From here on, every Tandem change is recorded in Tandem's own event store.

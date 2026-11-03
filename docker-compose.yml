@@ -22,6 +22,22 @@ services:
 
   web:
     build: { context: ., dockerfile: apps/web/Dockerfile }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgres://tandem_web:${TANDEM_WEB_DB_PASSWORD:?set TANDEM_WEB_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
+      TANDEM_RP_ID: localhost
+      TANDEM_RP_ORIGIN: http://localhost:${TANDEM_EDGE_PORT:-8787}
+
+  # One-shot: applies db/migrations, then exits (PLAN.md §5, db/README.md).
+  migrate:
+    image: ghcr.io/amacneil/dbmate:2.29.3
+    command: ["--migrations-dir", "/db/migrations", "--no-dump-schema", "--wait", "up"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://tandem:${POSTGRES_PASSWORD}@postgres:5432/tandem?sslmode=disable
+    volumes: ["./db:/db:ro"]
 
   mcp:
     build:
@@ -55,12 +71,16 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    ports: ["127.0.0.1:54329:5432"]
+    ports: ["127.0.0.1:${TANDEM_PG_PORT:-54329}:5432"]
     environment:
       POSTGRES_USER: tandem
       POSTGRES_DB: tandem
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+      TANDEM_WEB_DB_PASSWORD: ${TANDEM_WEB_DB_PASSWORD}
+      TANDEM_RELAY_DB_PASSWORD: ${TANDEM_RELAY_DB_PASSWORD:?set TANDEM_RELAY_DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/dev-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tandem -d tandem"]
       interval: 5s

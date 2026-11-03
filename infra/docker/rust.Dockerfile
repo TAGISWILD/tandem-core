@@ -2,7 +2,7 @@
 # Builds every Rust service once; pick one with `--target git-http|orchestrator`.
 # Build context: repository root.
 
-FROM rust:1.89-slim-bookworm AS build
+FROM rust:1.97-slim-bookworm AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
