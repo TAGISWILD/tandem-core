@@ -35,10 +35,20 @@ export type GatewayIdentity =
   | { kind: "service" }
   | { kind: "principal"; principalId: string; workspaceId: string; tokenKind: string; scopes: string[] };
 
+export interface EventAppenderParams {
+  workspaceId: string;
+  stream: string;
+  type: string;
+  actorId?: string;
+  payload: Record<string, unknown>;
+}
+
 export interface GatewayConfig {
   bootstrapToken: string;
   /** Resolves a per-user token (tandem_authenticate). Absent = bootstrap-only. */
   authenticate?: (token: string) => Promise<GatewayIdentity | null>;
+  /** Persists auction and task coordination events to the append-only event store */
+  eventAppender?: (params: EventAppenderParams) => Promise<void>;
   maxBufferSize?: number; // Maximum queued frames before backpressure drops client
   maxBufferBytes?: number; // Maximum queued payload bytes
 }
@@ -68,6 +78,7 @@ export class EventsGateway extends EventEmitter {
   private readonly clients = new Map<string, ConnectedClient>();
   private readonly tokenDigest: Buffer;
   private readonly authenticate?: GatewayConfig["authenticate"];
+  private readonly eventAppender?: GatewayConfig["eventAppender"];
   private readonly maxBufferSize: number;
   private readonly maxBufferBytes: number;
   private heartbeatInterval: NodeJS.Timeout | null = null;
@@ -85,17 +96,40 @@ export class EventsGateway extends EventEmitter {
     this.arbiter = arbiter ?? new CnpArbiter({ defaultAuctionWindowMs: 150 });
     this.tokenDigest = createHash("sha256").update(config.bootstrapToken).digest();
     this.authenticate = config.authenticate;
+    this.eventAppender = config.eventAppender;
     this.maxBufferSize = config.maxBufferSize ?? 512;
     this.maxBufferBytes = config.maxBufferBytes ?? 2 * 1024 * 1024; // 2MB
 
     this.wss = new WebSocketServer({ noServer: true });
 
-    // Wire CNP Arbiter broadcasts to WebSocket bus
+    // Wire CNP Arbiter broadcasts to WebSocket bus and persist auction events
     this.arbiter.on("auction_cfp", (cfp: AuctionCFPFrame) => {
       this.broadcastAuctionFrame(cfp, "auction:cfp");
+      if (cfp.workspace_id && cfp.task_id) {
+        this.appendEvent({
+          workspaceId: cfp.workspace_id,
+          stream: `task:${cfp.task_id}`,
+          type: "cnp.cfp_broadcast",
+          payload: cfp as unknown as Record<string, unknown>,
+        }).catch((err) => {
+          console.error("[EventsGateway] Failed to persist auction CFP event:", err);
+        });
+      }
     });
     this.arbiter.on("auction_award", (award: AuctionAwardFrame) => {
       this.broadcastAuctionFrame(award, "auction:award");
+      const wsId = this.auctionScope(award);
+      if (wsId && award.task_id) {
+        this.appendEvent({
+          workspaceId: wsId,
+          stream: `task:${award.task_id}`,
+          type: "cnp.contract_awarded",
+          actorId: award.agent_id,
+          payload: award as unknown as Record<string, unknown>,
+        }).catch((err) => {
+          console.error("[EventsGateway] Failed to persist auction award event:", err);
+        });
+      }
     });
     this.arbiter.on("auction_rejection", (rej: AuctionRejectionFrame) => {
       this.broadcastAuctionFrame(rej, "auction:rejection");
@@ -169,6 +203,22 @@ export class EventsGateway extends EventEmitter {
           if (frame.type === "task.claimed") {
             this.emit("task_claimed", frame.payload);
             this.broadcastAuctionFrame(frame, "task:claimed");
+            const payload = (frame.payload ?? {}) as Record<string, any>;
+            const wsId =
+              payload.workspace_id ??
+              this.auctionScope(payload) ??
+              (client.identity.kind === "principal" ? client.identity.workspaceId : undefined);
+            if (wsId && payload.task_id) {
+              this.appendEvent({
+                workspaceId: wsId,
+                stream: `task:${payload.task_id}`,
+                type: "task.claimed",
+                actorId: payload.agent_id ?? (client.identity.kind === "principal" ? client.identity.principalId : undefined),
+                payload,
+              }).catch((err) => {
+                console.error("[EventsGateway] Failed to persist task.claimed event:", err);
+              });
+            }
             return;
           }
 
@@ -391,6 +441,14 @@ export class EventsGateway extends EventEmitter {
   }
 
   /**
+   * Appends an event to the persistent event store via configured eventAppender
+   */
+  private async appendEvent(params: EventAppenderParams): Promise<void> {
+    if (!this.eventAppender) return;
+    await this.eventAppender(params);
+  }
+
+  /**
    * Triggers a Contract Net Protocol task auction across connected daemons
    */
   async triggerTaskAuction(
@@ -403,6 +461,9 @@ export class EventsGateway extends EventEmitter {
     },
     options?: { auctionWindowMs?: number }
   ): Promise<AuctionResult> {
+    if (payload.workspace_id) {
+      this.auctionWorkspace.set(payload.task_id, payload.workspace_id);
+    }
     return await this.arbiter.runAuction({
       taskId: payload.task_id,
       repoId: payload.repo_id,

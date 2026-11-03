@@ -1,0 +1,30 @@
+# Private (Flycast only). Secrets: DATABASE_URL (Neon login tandem_events, sslmode=require),
+# TANDEM_BOOTSTRAP_TOKEN, REDIS_URL.
+#   fly deploy . -c infra/fly/staging/events.fly.toml
+app = "tandem-staging-events"
+primary_region = "bom"
+
+[build]
+  dockerfile = "../../docker/node.Dockerfile"
+  [build.args]
+    PKG = "@tandem/events-gw"
+    ENTRY = "services/events-gw/src/server.ts"
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = false
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "2s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

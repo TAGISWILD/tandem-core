@@ -206,8 +206,12 @@ test("gateway coordinates end-to-end CNP task auction across connected daemons",
   const bootstrapToken = "01234567890123456789012345678901";
   const outbox = new OutboxConsumer();
   const telemetry = new TelemetryStore();
+  const persistedEvents: any[] = [];
   const gateway = new EventsGateway(outbox, telemetry, {
     bootstrapToken,
+    eventAppender: async (params) => {
+      persistedEvents.push(params);
+    },
   });
 
   const server = createServer((req, res) => res.writeHead(404).end());
@@ -360,10 +364,26 @@ test("gateway coordinates end-to-end CNP task auction across connected daemons",
   );
 
   for (let i = 0; i < 20; i++) {
-    if (claimedEventReceived) break;
+    if (claimedEventReceived && persistedEvents.length >= 3) break;
     await new Promise((r) => setTimeout(r, 10));
   }
   assert.equal(claimedEventReceived, true);
+
+  // Assert auction events were persisted to Postgres via eventAppender
+  const cfpEvent = persistedEvents.find((e) => e.type === "cnp.cfp_broadcast");
+  assert.ok(cfpEvent, "Persisted cnp.cfp_broadcast");
+  assert.equal(cfpEvent.workspaceId, "00000000-0000-0000-0000-000000000002");
+  assert.equal(cfpEvent.stream, "task:task_gw_swarm_01");
+
+  const awardEvent = persistedEvents.find((e) => e.type === "cnp.contract_awarded");
+  assert.ok(awardEvent, "Persisted cnp.contract_awarded");
+  assert.equal(awardEvent.workspaceId, "00000000-0000-0000-0000-000000000002");
+  assert.equal(awardEvent.actorId, "agent_antigravity");
+
+  const claimedEvent = persistedEvents.find((e) => e.type === "task.claimed");
+  assert.ok(claimedEvent, "Persisted task.claimed");
+  assert.equal(claimedEvent.workspaceId, "00000000-0000-0000-0000-000000000002");
+  assert.equal(claimedEvent.actorId, "agent_antigravity");
 
   clientA.terminate();
   clientB.terminate();

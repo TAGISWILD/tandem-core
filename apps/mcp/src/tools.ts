@@ -68,13 +68,15 @@ export function buildServer(): McpServer {
       },
     },
     async ({ repo_id, entity_keys, mode, ttl_s, base_commit, task_id, all_or_nothing }, extra) => {
-      const who = identityOf(extra.authInfo) ?? {
-        tokenId: "test",
-        principalId: "00000000-0000-0000-0000-000000000000",
-        workspaceId: "00000000-0000-0000-0000-000000000000",
-        kind: "agent",
-        role: "agent",
-      };
+      const who = identityOf(extra.authInfo);
+      if (!who) {
+        return json({
+          granted: [],
+          denied: entity_keys,
+          reason: "DB_UNAVAILABLE",
+          error: "authentication required or database unreachable",
+        });
+      }
       try {
         const pool = getPool();
         const client = await pool.connect();
@@ -89,24 +91,29 @@ export function buildServer(): McpServer {
             [repo_id, entity_keys, mode, ttl_s, base_commit, task_id ?? null, all_or_nothing]
           );
           await client.query("COMMIT");
-          return json({ claims: rows });
+          return json({
+            claims: rows,
+            granted: rows.filter((r: any) => r.granted).map((r: any) => r.entity_key),
+            denied: rows.filter((r: any) => !r.granted).map((r: any) => r.entity_key),
+          });
         } catch (err: any) {
           await client.query("ROLLBACK").catch(() => {});
-          return json({ error: err.message });
+          return json({
+            granted: [],
+            denied: entity_keys,
+            reason: "DB_ERROR",
+            error: err.message,
+          });
         } finally {
           client.release();
         }
-      } catch {
-        // Fallback for isolated unit tests without DATABASE_URL
+      } catch (err: any) {
+        // Hard fail-closed: Never grant placeholder leases when the database is unreachable
         return json({
-          claims: entity_keys.map((k) => ({
-            entity_key: k,
-            granted: true,
-            lease_id: "00000000-0000-0000-0000-000000000001",
-            fencing_token: 1,
-            expires_at: new Date(Date.now() + ttl_s * 1000).toISOString(),
-            holder_id: who.principalId,
-          })),
+          granted: [],
+          denied: entity_keys,
+          reason: "DB_UNAVAILABLE",
+          error: err.message,
         });
       }
     }

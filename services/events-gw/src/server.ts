@@ -49,6 +49,24 @@ const gateway = new EventsGateway(outbox, telemetryStore, {
         return r ? { kind: "principal", principalId: r.principal_id, workspaceId: r.workspace_id, tokenKind: r.kind, scopes: r.scopes } : null;
       }
     : undefined,
+  eventAppender: authPool
+    ? async ({ workspaceId, stream, type, actorId, payload }) => {
+        const isUuid =
+          typeof actorId === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorId);
+        if (isUuid) {
+          await authPool.query(
+            "SELECT * FROM tandem_append_event_as($1::uuid, $2::text, NULL, $3::text, $4::uuid, $5::jsonb)",
+            [workspaceId, stream, type, actorId, JSON.stringify(payload)],
+          );
+        } else {
+          await authPool.query(
+            "SELECT * FROM tandem_append_event_as($1::uuid, $2::text, NULL, $3::text, tandem_service_principal($4::text), $5::jsonb)",
+            [workspaceId, stream, type, actorId ?? "arbiter", JSON.stringify(payload)],
+          );
+        }
+      }
+    : undefined,
 });
 
 // HTTP Server: Health check and WebSocket upgrade endpoint

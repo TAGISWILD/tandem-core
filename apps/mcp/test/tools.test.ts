@@ -28,7 +28,7 @@ test("lists the Cinnabar tools", async () => {
   ]);
 });
 
-test("tandem_claim_entity returns granted claims for requested keys", async () => {
+test("tandem_claim_entity fails closed with DB_UNAVAILABLE when database is unreachable", async () => {
   const { body } = await call(await connect(), "tandem_claim_entity", {
     repo_id: "00000000-0000-0000-0000-000000000001",
     entity_keys: ["ts:src/app.ts#function:init"],
@@ -36,10 +36,9 @@ test("tandem_claim_entity returns granted claims for requested keys", async () =
     ttl_s: 120,
     base_commit: "abc123sha",
   });
-  assert.ok(body.claims);
-  assert.equal(body.claims.length, 1);
-  assert.equal(body.claims[0].entity_key, "ts:src/app.ts#function:init");
-  assert.equal(body.claims[0].granted, true);
+  assert.deepEqual(body.granted, []);
+  assert.deepEqual(body.denied, ["ts:src/app.ts#function:init"]);
+  assert.equal(body.reason, "DB_UNAVAILABLE");
 });
 
 test("tandem_get_design_tokens returns the native palette, typography, radii and motion", async () => {

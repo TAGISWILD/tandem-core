@@ -27,17 +27,17 @@ TLS terminates at Fly's edge for both hosts, using `fly certs`. Cloudflare SSL m
 
 ```bash
 # 1. Apps. Only the edge gets public IPs; everything else is Flycast-only.
-for app in edge web mcp git orch; do fly apps create "tandem-staging-$app"; done
+for app in edge web mcp git orch events; do fly apps create "tandem-staging-$app"; done
 fly ips allocate-v4 --shared -a tandem-staging-edge
 fly ips allocate-v6 -a tandem-staging-edge
-for app in web mcp git; do fly ips allocate-v6 --private -a "tandem-staging-$app"; done
+for app in web mcp git events; do fly ips allocate-v6 --private -a "tandem-staging-$app"; done
 
 # 2. Git volume (single Machine, PLAN.md §1).
 fly volumes create tandem_repos -a tandem-staging-git -r bom -s 10
 
 # 3. Secrets: one git-ignored file per app (template: .env.staging.example),
 #    each with that app's own Neon login (tandem_git, tandem_mcp, ...).
-for app in web git mcp orch; do fly secrets import -a "tandem-staging-$app" < ".env.staging.$app"; done
+for app in web git mcp orch events; do fly secrets import -a "tandem-staging-$app" < ".env.staging.$app"; done
 
 # 4. Certificates. For the proxied host, Fly validates over DNS-01: add the
 #    _acme-challenge CNAME that `fly certs add` prints.
@@ -61,6 +61,7 @@ fly deploy . -c infra/fly/staging/git.fly.toml
 fly deploy . -c infra/fly/staging/web.fly.toml
 fly deploy . -c infra/fly/staging/mcp.fly.toml
 fly deploy . -c infra/fly/staging/orchestrator.fly.toml
+fly deploy . -c infra/fly/staging/events.fly.toml
 fly deploy . -c infra/fly/staging/edge.fly.toml
 ```
 
