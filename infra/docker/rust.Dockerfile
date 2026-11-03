@@ -36,7 +36,13 @@ EXPOSE 8081
 ENTRYPOINT ["/usr/bin/tini", "--", "entrypoint"]
 
 FROM runtime AS orchestrator
-COPY --from=build /out/orchestrator /usr/local/bin/orchestrator
+# git for the merge queue; the Docker CLI drives the local verification
+# sandbox (production uses the Firecracker tier instead, PLAN.md §4.5).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=docker:29.1.5-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=build /out/orchestrator /out/tandem-merge /usr/local/bin/
 USER tandem
 EXPOSE 8070
 ENTRYPOINT ["/usr/bin/tini", "--", "orchestrator"]

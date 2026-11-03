@@ -3,7 +3,7 @@
 Agent-native version control and swarm coordination. Deployed at tandem.ethiccode.in.
 The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
-**Status:** Phases 0–2 are done; Phase 3 (self-tracking genesis) and Phase 6 (Cinnabar registry + compliance gate) are built. See PLAN.md.
+**Status:** Phases 0–3 and 6 are done; Phase 7 (merge-queue verification gate) is built. See PLAN.md.
 
 ## Layout
 
@@ -12,7 +12,7 @@ The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 | `apps/web` | Next.js control plane (`/`) |
 | `apps/mcp` | MCP endpoint (`/mcp/`), Streamable HTTP |
 | `services/git-http` | Git Smart HTTP (`/git/`) in Rust: auth plus a bridge to `git http-backend` |
-| `services/orchestrator` | Merge queue, lease reaper, outbox relay (shell only for now) |
+| `services/orchestrator` | Merge-queue worker (compliance → AST merge → sandbox verify → advance), genesis |
 | `services/events-gw` | `/api/events` WebSocket gateway. Owned by Antigravity (PLAN.md §9) |
 | `crates/merge-engine` | Tree-sitter semantic merge and the `tandem-merge` git driver |
 | `crates/compliance` | Cinnabar compliance gate (`tandem-compliance`) |
@@ -59,6 +59,12 @@ pnpm tandem:bootstrap --owner-name "Your Name"
 ```
 
 Secrets land in `.env.genesis`. Claim the owner identity at `/register?invite=$TANDEM_OWNER_INVITE`.
+
+Merge queue: agents push to `refs/tandem/agents/<id>/<task>`. The orchestrator gates each push (compliance, then AST merge, then verifying the merged tree in the sandbox) and advances `main`. Outcomes are events on `repo:<id>/merge`, `/compliance` and `/verify`. A repo can define `.tandem/verify.sh`; otherwise it falls back to `tsc --noEmit -p .`. To run the end-to-end scenarios:
+
+```bash
+scripts/merge-queue-e2e.sh
+```
 
 Compliance gate:
 

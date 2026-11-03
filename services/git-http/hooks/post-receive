@@ -1,0 +1,4 @@
+#!/bin/sh
+# Records every ref update and queues agent staging pushes
+# (refs/tandem/agents/*) for the merge queue (PLAN.md Phase 7).
+exec git-http enqueue

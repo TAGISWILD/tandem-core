@@ -1,6 +1,9 @@
 //! Pre-merge Cinnabar compliance gate.
 //!
-//!   tandem-compliance [--root DIR] [--json] [--emit-events] <path>...
+//!   tandem-compliance [check] [--root DIR] [--json] [--emit-events] <path>...
+//!
+//! The merge-queue worker links the library directly; this CLI is for local
+//! runs and CI.
 //!
 //! Paths are files or directories, relative to --root (default: cwd).
 //! node_modules, .next, dist, target and generated files are skipped. Exits 1
@@ -92,6 +95,7 @@ async fn run() -> anyhow::Result<ExitCode> {
     let (mut root, mut json, mut events, mut paths) = (PathBuf::from("."), false, false, Vec::new());
     while let Some(a) = args.next() {
         match a.as_str() {
+            "check" => {} // `tandem-compliance check <paths>`
             "--root" => root = PathBuf::from(args.next().context("--root needs a directory")?),
             "--json" => json = true,
             "--emit-events" => events = true,
