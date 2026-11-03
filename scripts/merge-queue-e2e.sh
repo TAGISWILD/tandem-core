@@ -12,6 +12,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
 set -a && . ./.env && . ./.env.genesis && set +a
 EDGE_GIT="http://git.localhost:${TANDEM_EDGE_PORT:-8787}"
 REPO_NAME="queue-demo-$(date +%s)"
@@ -19,7 +20,7 @@ URL="$EDGE_GIT/git/tandem/$REPO_NAME.git"
 
 pass() { printf '  \033[32mok\033[0m   %s\n' "$1"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
-sql() { docker compose exec -T postgres psql -U tandem -d tandem -qtAX -v ON_ERROR_STOP=1 "$@"; }
+sql() { docker compose -f "$ROOT/docker-compose.yml" exec -T postgres psql -U tandem -d tandem -qtAX -v ON_ERROR_STOP=1 "$@"; }
 auth() { printf 'Authorization: Basic %s' "$(printf 'x:%s' "$1" | base64 | tr -d '\n')"; }
 G() { local tok=$1; shift; git -c credential.helper= -c "http.extraHeader=$(auth "$tok")" \
   -c user.name=agent -c user.email=agent@tandem.invalid "$@"; }
@@ -38,7 +39,7 @@ events() { sql -c "SELECT type FROM event WHERE payload->>'sha' = '$1' ORDER BY 
 
 echo "repo tandem/$REPO_NAME"
 REPO_ID=$(sql -c "INSERT INTO repo (workspace_id, name) VALUES ('$TANDEM_GENESIS_WORKSPACE_ID', '$REPO_NAME') RETURNING id" | head -1)
-docker compose exec -T git-http entrypoint init-repo "tandem/$REPO_NAME" >/dev/null
+docker compose -f "$ROOT/docker-compose.yml" exec -T git-http entrypoint init-repo "tandem/$REPO_NAME" >/dev/null
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 git init -q -b main "$work/seed" && cd "$work/seed"

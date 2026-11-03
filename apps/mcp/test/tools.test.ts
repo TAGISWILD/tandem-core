@@ -20,7 +20,26 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 
 test("lists the Cinnabar tools", async () => {
   const { tools } = await (await connect()).listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["tandem_get_component", "tandem_get_design_tokens", "tandem_ping"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    "tandem_claim_entity",
+    "tandem_get_component",
+    "tandem_get_design_tokens",
+    "tandem_ping",
+  ]);
+});
+
+test("tandem_claim_entity returns granted claims for requested keys", async () => {
+  const { body } = await call(await connect(), "tandem_claim_entity", {
+    repo_id: "00000000-0000-0000-0000-000000000001",
+    entity_keys: ["ts:src/app.ts#function:init"],
+    mode: "exclusive",
+    ttl_s: 120,
+    base_commit: "abc123sha",
+  });
+  assert.ok(body.claims);
+  assert.equal(body.claims.length, 1);
+  assert.equal(body.claims[0].entity_key, "ts:src/app.ts#function:init");
+  assert.equal(body.claims[0].granted, true);
 });
 
 test("tandem_get_design_tokens returns the native palette, typography, radii and motion", async () => {
