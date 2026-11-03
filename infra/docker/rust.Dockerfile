@@ -2,13 +2,15 @@
 # Builds Rust services; pick one with `--target git-http|orchestrator`.
 # Build context: repository root.
 
+# The two build stages share Cargo caches; `sharing=locked` serialises them so
+# parallel BuildKit stages don't race on one target dir ("File exists", os error 17).
 FROM rust:1.97-slim-bookworm AS build-git
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY services services
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
     cargo build --release --locked -p git-http -p merge-engine \
  && mkdir -p /out \
  && cp target/release/git-http target/release/tandem-merge /out/
@@ -18,8 +20,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY services services
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
     cargo build --release --locked -p orchestrator -p merge-engine \
  && mkdir -p /out \
  && cp target/release/orchestrator target/release/tandem-merge /out/
