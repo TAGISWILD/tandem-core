@@ -7,6 +7,15 @@
     "tandem": "./dist/bin/tandem.js",
     "git-credential-tandem": "./dist/bin/git-credential-tandem.js"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
   "type": "module",
   "scripts": {
     "build": "tsc",

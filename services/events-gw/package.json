@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Real-time Event Broker, WebSocket Gateway (/api/events), and Telemetry Store (PLAN.md §9)",
+  "main": "./src/server.ts",
+  "exports": {
+    ".": "./src/server.ts",
+    "./gateway": "./src/gateway.ts",
+    "./outbox": "./src/outbox-consumer.ts",
+    "./telemetry": "./src/telemetry-store.ts"
+  },
   "type": "module",
   "scripts": {
     "start": "node --experimental-strip-types src/server.ts",
