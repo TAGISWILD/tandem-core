@@ -1,11 +1,17 @@
 {
-  "name": "@tandem/cli",
+  "name": "@ethiccode/tandem",
   "version": "0.1.0",
-  "private": true,
-  "description": "Tandem Developer CLI and Git Credential Helper (PLAN.md §9)",
+  "description": "Tandem CLI: sign in, sync repositories, and the git credential helper for Tandem",
+  "type": "module",
   "bin": {
-    "tandem": "./dist/bin/tandem.js",
-    "git-credential-tandem": "./dist/bin/git-credential-tandem.js"
+    "tandem": "./dist/tandem.js",
+    "git-credential-tandem": "./dist/git-credential-tandem.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
   },
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -15,18 +21,20 @@
       "default": "./src/index.ts"
     }
   },
-  "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "node build.mjs",
+    "prepublishOnly": "pnpm run build",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types src/__tests__/cli.test.ts"
   },
-  "dependencies": {
-    "@tandem/events": "workspace:*",
-    "@tandem/worktree": "workspace:*"
-  },
   "devDependencies": {
+    "@tandem/events": "workspace:*",
+    "@tandem/worktree": "workspace:*",
     "@types/node": "26.6.6",
+    "esbuild": "0.25.10",
     "typescript": "^5.8.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
-import { Button, Card } from "@tandem/cinnabar-ui";
+import { Button } from "@tandem/cinnabar-ui";
 import { postJson } from "../post-json";
 
-export function Login({ next }: { next: string }) {
+/** The passkey option on /login, for people who added one to their account. */
+export function PasskeySignIn({ next, primary }: { next: string; primary: boolean }) {
   const [state, setState] = useState<{ kind: "idle" | "working" } | { kind: "error"; message: string }>({ kind: "idle" });
 
   async function signIn() {
@@ -27,16 +28,15 @@ export function Login({ next }: { next: string }) {
   }
 
   return (
-    <Card title="Sign in">
-      <p className="muted">Use the passkey you registered for this workspace.</p>
+    <>
       {state.kind === "error" ? (
         <p className="notice notice-failed" role="alert">
           {state.message}
         </p>
       ) : null}
-      <Button onClick={signIn} loading={state.kind === "working"}>
+      <Button onClick={signIn} loading={state.kind === "working"} variant={primary ? "primary" : "secondary"} className="auth-wide">
         {state.kind === "working" ? "Waiting for passkey…" : "Sign in with passkey"}
       </Button>
-    </Card>
+    </>
   );
 }

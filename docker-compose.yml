@@ -36,6 +36,12 @@ services:
       TANDEM_RP_ID: ${TANDEM_RP_ID:-localhost}
       TANDEM_RP_ORIGIN: ${TANDEM_RP_ORIGIN:-http://localhost:${TANDEM_EDGE_PORT:-8787}}
       TANDEM_RP_EXTRA_ORIGINS: ${TANDEM_RP_EXTRA_ORIGINS:-}
+      # "Continue with GitHub" (an OAuth App; callback <TANDEM_RP_ORIGIN>/api/auth/github/callback).
+      # Unset = the GitHub button is hidden and passkeys are the only way in.
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      GITHUB_OAUTH_WEB_URL: ${GITHUB_OAUTH_WEB_URL:-}
+      GITHUB_OAUTH_API_URL: ${GITHUB_OAUTH_API_URL:-}
 
   # One-shot: applies db/migrations, then exits (PLAN.md §5, db/README.md).
   migrate:

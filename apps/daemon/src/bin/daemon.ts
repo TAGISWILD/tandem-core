@@ -3,7 +3,7 @@
  * Tandem Daemon Service Entrypoint (PLAN.md §9)
  */
 
-import { NativeKeyring } from "@tandem/cli";
+import { NativeKeyring } from "@ethiccode/tandem";
 import { TelemetryHarvester } from "../harvester.ts";
 import { DaemonTunnel } from "../tunnel.ts";
 import { SwarmAgent } from "../swarm-agent.ts";

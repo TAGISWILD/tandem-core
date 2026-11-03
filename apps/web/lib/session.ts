@@ -62,7 +62,7 @@ export async function issueWebSession(
   c: PoolClient,
   principalId: string,
   workspaceId: string,
-  credentialId: string,
+  credentialId: string | null,
 ): Promise<string> {
   const secret = newSecret("tdm_web");
   await c.query(

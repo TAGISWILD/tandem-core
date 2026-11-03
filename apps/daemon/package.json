@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@tandem/arbiter": "workspace:*",
-    "@tandem/cli": "workspace:*",
+    "@ethiccode/tandem": "workspace:*",
     "@tandem/events": "workspace:*",
     "@tandem/worktree": "workspace:*",
     "ws": "^8.18.0"

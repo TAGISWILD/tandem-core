@@ -13,7 +13,7 @@ Usage:
   tandem <command> [options]
 
 Commands:
-  login     Launch WebAuthn browser authentication flow via loopback server
+  login     Sign in through your browser (GitHub or passkey)
   logout    Revoke session and erase credentials from native OS keyring
   whoami    Display authenticated user, active workspace, and device ID
   sync      Reconcile local repository with Tandem remote and inspect active agent leases
