@@ -1,16 +1,16 @@
 /**
- * Automated Test Suite for Tandem CLI: Native Keyring & WebAuthn Loopback Flow
+ * Automated Test Suite for Tandem CLI: Native Keyring & WebAuthn PKCE Loopback Flow
  */
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { NativeKeyring, type StoredToken } from "../keyring.js";
-import { runLoopbackAuth } from "../auth-loopback.js";
+import { NativeKeyring, type StoredToken } from "../keyring.ts";
+import { runLoopbackAuth } from "../auth-loopback.ts";
 
 test("native keyring persists, retrieves, and deletes token", async () => {
   const sampleCreds: StoredToken = {
-    token: "tandem_pat_test_0123456789abcdef",
+    token: "tdm_cli_test_0123456789abcdef",
     userId: "usr_lead_orchestrator",
     displayName: "Lead Runtime Lead",
     workspaceId: "ws_tandem_core",
@@ -31,7 +31,7 @@ test("native keyring persists, retrieves, and deletes token", async () => {
   assert.equal(deleted, null);
 });
 
-test("loopback auth server verifies CSRF state and captures issued token", async () => {
+test("loopback auth server verifies CSRF state and redeems PKCE code", async () => {
   let boundPort = 0;
   let boundState = "";
 
@@ -53,7 +53,7 @@ test("loopback auth server verifies CSRF state and captures issued token", async
   const [httpRes] = await Promise.all([
     new Promise<{ statusCode: number }>((resolve, reject) => {
       http.get(
-        `http://127.0.0.1:${boundPort}/callback?token=badtoken&state=forged_state`,
+        `http://127.0.0.1:${boundPort}/callback?code=badcode&state=forged_state`,
         (res) => {
           resolve({ statusCode: res.statusCode ?? 0 });
         }
@@ -63,16 +63,33 @@ test("loopback auth server verifies CSRF state and captures issued token", async
   ]);
   assert.equal(httpRes.statusCode, 403);
 
-  // 2. Legitimate flow: correct state and token should succeed
+  // 2. Legitimate PKCE flow: correct state and code redeemed for opaque bearer token
   let legitPort = 0;
   let legitState = "";
+  let legitChallenge = "";
+  let capturedCode = "";
+  let capturedVerifier = "";
 
   const legitAuthPromise = runLoopbackAuth({
     openBrowser: false,
     timeoutMs: 5000,
-    onListening: (port, state) => {
+    onListening: (port, state, challenge) => {
       legitPort = port;
       legitState = state;
+      legitChallenge = challenge;
+    },
+    redeemToken: async (code, codeVerifier) => {
+      capturedCode = code;
+      capturedVerifier = codeVerifier;
+      return {
+        token: "tdm_cli_999888777666555",
+        userId: "usr_lead_01",
+        displayName: "Lead Orchestrator",
+        workspaceId: "ws_tandem_main",
+        workspaceSlug: "tandem",
+        deviceId: NativeKeyring.getDeviceId(),
+        issuedAt: Date.now(),
+      };
     },
   });
 
@@ -80,10 +97,10 @@ test("loopback auth server verifies CSRF state and captures issued token", async
     await new Promise((r) => setTimeout(r, 20));
   }
 
-  // Send valid callback
+  // Send valid browser redirect callback with code & state
   const responseHtml = await new Promise<string>((resolve, reject) => {
     http.get(
-      `http://127.0.0.1:${legitPort}/callback?token=pat_valid_123&state=${legitState}&display_name=LeadDev&workspace_slug=tandem`,
+      `http://127.0.0.1:${legitPort}/callback?code=tdm_code_abc123&state=${legitState}`,
       (res) => {
         assert.equal(res.statusCode, 200);
         let data = "";
@@ -97,7 +114,8 @@ test("loopback auth server verifies CSRF state and captures issued token", async
   assert.ok(responseHtml.includes("tandem-cli ready"));
 
   const creds = await legitAuthPromise;
-  assert.equal(creds.token, "pat_valid_123");
-  assert.equal(creds.displayName, "LeadDev");
+  assert.equal(capturedCode, "tdm_code_abc123");
+  assert.ok(capturedVerifier.length >= 43);
+  assert.equal(creds.token, "tdm_cli_999888777666555");
   assert.equal(creds.workspaceSlug, "tandem");
 });

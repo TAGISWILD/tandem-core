@@ -2,8 +2,8 @@
  * CLI Commands: login, logout, whoami, sync
  */
 
-import { NativeKeyring } from "./keyring.js";
-import { runLoopbackAuth } from "./auth-loopback.js";
+import { NativeKeyring } from "./keyring.ts";
+import { runLoopbackAuth } from "./auth-loopback.ts";
 import { WorktreeManager } from "@tandem/worktree";
 import { safeGit } from "@tandem/worktree";
 

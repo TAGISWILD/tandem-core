@@ -6,8 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
-import { TelemetryHarvester } from "../harvester.js";
-import { DaemonTunnel } from "../tunnel.js";
+import { TelemetryHarvester } from "../harvester.ts";
+import { DaemonTunnel } from "../tunnel.ts";
 
 test("telemetry harvester captures valid host metrics", () => {
   const harvester = new TelemetryHarvester("node_daemon_test_01");

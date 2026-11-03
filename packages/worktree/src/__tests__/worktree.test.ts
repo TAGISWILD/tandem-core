@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { GitMutexController } from "../mutex.js";
-import { safeGit } from "../exec.js";
-import { BlobGuard, BlobSizeExceededError } from "../blob-guard.js";
-import { WorktreeManager } from "../worktree.js";
+import { GitMutexController } from "../mutex.ts";
+import { safeGit } from "../exec.ts";
+import { BlobGuard, BlobSizeExceededError } from "../blob-guard.ts";
+import { WorktreeManager } from "../worktree.ts";
 
 async function createTempRepo(): Promise<string> {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "tandem-test-repo-"));

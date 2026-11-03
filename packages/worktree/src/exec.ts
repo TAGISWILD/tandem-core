@@ -13,15 +13,26 @@ export interface CommandResult {
 }
 
 export class GitExecutionError extends Error {
+  readonly command: string;
+  readonly args: string[];
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+
   constructor(
-    public readonly command: string,
-    public readonly args: string[],
-    public readonly exitCode: number,
-    public readonly stdout: string,
-    public readonly stderr: string
+    command: string,
+    args: string[],
+    exitCode: number,
+    stdout: string,
+    stderr: string
   ) {
     super(`Command '${command} ${args.join(" ")}' failed with exit code ${exitCode}:\n${stderr || stdout}`);
     this.name = "GitExecutionError";
+    this.command = command;
+    this.args = args;
+    this.exitCode = exitCode;
+    this.stdout = stdout;
+    this.stderr = stderr;
   }
 }
 

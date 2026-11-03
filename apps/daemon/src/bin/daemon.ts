@@ -4,8 +4,8 @@
  */
 
 import { NativeKeyring } from "@tandem/cli";
-import { TelemetryHarvester } from "../harvester.js";
-import { DaemonTunnel } from "../tunnel.js";
+import { TelemetryHarvester } from "../harvester.ts";
+import { DaemonTunnel } from "../tunnel.ts";
 
 async function main() {
   console.log("══════════════════════════════════════════════════════════");

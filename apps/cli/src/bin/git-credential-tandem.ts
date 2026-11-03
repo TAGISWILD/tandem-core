@@ -3,7 +3,7 @@
  * Git Credential Helper Entrypoint for Tandem (git-credential-tandem)
  */
 
-import { runGitCredentialHelper } from "../git-credential-helper.js";
+import { runGitCredentialHelper } from "../git-credential-helper.ts";
 
 async function main() {
   const action = process.argv[2] ?? "get";

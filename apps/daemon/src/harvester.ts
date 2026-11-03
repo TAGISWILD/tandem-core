@@ -7,9 +7,12 @@ import os from "node:os";
 import type { NodeTelemetryPayload } from "@tandem/events";
 
 export class TelemetryHarvester {
+  readonly nodeId: string;
   private previousCpuTimes: { idle: number; total: number } | null = null;
 
-  constructor(public readonly nodeId: string) {}
+  constructor(nodeId: string) {
+    this.nodeId = nodeId;
+  }
 
   /**
    * Samples real-time hardware telemetry from the host

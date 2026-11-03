@@ -13,7 +13,8 @@
   "type": "module",
   "scripts": {
     "start": "node --experimental-strip-types src/server.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types src/__tests__/gateway.test.ts"
   },
   "dependencies": {
     "@tandem/events": "workspace:*",
