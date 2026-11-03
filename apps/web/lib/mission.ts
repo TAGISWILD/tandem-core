@@ -15,6 +15,7 @@ export const MISSION_EVENT_TYPES = [
   // Collaboration: repo channels, the feature board and live agent plans.
   "channel.message", "board.plan_proposed", "board.plan_accepted", "board.plan_rejected", "board.item_added",
   "board.item_updated", "board.item_removed", "agent.progress",
+  "board.plan_started", "board.plan_finished", "board.plan_failed",
 ];
 
 export type TaskStage = "pending" | "cfp" | "bidding" | "awarded" | "running" | "completed" | "failed";
@@ -148,6 +149,9 @@ function summarize(e: Envelope): string {
     case "board.plan_proposed": return `proposed a plan: ${p.title}`;
     case "board.plan_accepted": return `accepted the plan "${p.title}" (${p.items} items)`;
     case "board.plan_rejected": return `rejected the plan "${p.title}"`;
+    case "board.plan_started": return `started "${p.title}" on ${p.runner}`;
+    case "board.plan_finished": return `finished "${p.title}" on ${p.runner}`;
+    case "board.plan_failed": return `stopped "${p.title}" on ${p.runner}${p.note ? ` (${p.note})` : ""}`;
     case "board.item_added": return `added ${p.kind} "${p.title}"`;
     case "board.item_updated": return p.from !== p.to ? `moved "${p.title}" to ${p.to}` : `updated "${p.title}"`;
     case "board.item_removed": return `removed "${p.title}"`;

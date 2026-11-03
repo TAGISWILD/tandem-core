@@ -95,6 +95,43 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
       return { board: roots, pending_plans: plans };
     }),
 
+  /** Accepted plans nobody has started yet, with their tasks, for `tandem run`. */
+  "plans.ready": async (who, b) =>
+    as(who, async (c) => {
+      const repo = await repoId(c, str(b, "repo", 63)!);
+      const plans = (
+        await c.query(
+          `SELECT b.id::text, b.title, b.summary, p.display_name AS proposed_by, p.kind AS proposer_kind, b.decided_at
+           FROM board_plan b JOIN principal p ON p.id = b.proposed_by
+           WHERE b.repo_id = $1 AND b.status = 'accepted' AND b.run_status IS NULL ORDER BY b.decided_at`,
+          [repo],
+        )
+      ).rows;
+      for (const pl of plans) {
+        pl.items = (
+          await c.query(
+            `SELECT i.id::text, i.kind, i.title, i.status, par.title AS parent FROM board_item i
+             LEFT JOIN board_item par ON par.id = i.parent_id WHERE i.plan_id = $1 ORDER BY i.created_at`,
+            [pl.id],
+          )
+        ).rows;
+      }
+      return { plans };
+    }),
+
+  "plan.claim": async (who, b) =>
+    as(who, async (c) => {
+      const ok = (await c.query("SELECT tandem_plan_claim($1, $2) AS ok", [str(b, "plan_id", 40), str(b, "runner", 120)])).rows[0].ok;
+      return { claimed: ok };
+    }),
+
+  "plan.run": async (who, b) =>
+    as(who, async (c) => {
+      const status = b.status === null ? null : str(b, "status", 20);
+      await c.query("SELECT tandem_plan_run_update($1, $2, $3)", [str(b, "plan_id", 40), status, str(b, "note", 2000, false)]);
+      return { ok: true };
+    }),
+
   "channel.read": async (who, b) =>
     as(who, async (c) => {
       const repo = await repoId(c, str(b, "repo", 63)!);

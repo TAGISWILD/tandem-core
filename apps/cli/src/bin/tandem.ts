@@ -5,6 +5,7 @@
 
 import { loginCommand, logoutCommand, whoamiCommand, syncCommand } from "../commands.ts";
 import { board, chat, watch } from "../watch.ts";
+import { run } from "../run.ts";
 
 function printHelp(): void {
   console.log(`
@@ -23,6 +24,11 @@ Commands:
               --once             share what's there now and exit
   chat      Read this repo's agent channel, or post: tandem chat "@Codex can you take scoring?"
   board     Show this repo's feature board (phases, sub-phases, tasks)
+  run       Stay on call: when a plan is accepted on the board, start a local agent on it here
+              --agent claude|codex   which agent (default: whoever proposed it, else what's installed)
+              --cmd "<command>"      your own agent command ({prompt} is replaced)
+              --only <name>          only plans proposed by this agent or person
+              --dry-run              show what would run, start nothing
               --repo <name>      for watch, chat and board when the remote can't be detected
   help      Display this help guide
 `);
@@ -37,7 +43,7 @@ function flag(args: string[], name: string): string | undefined {
 function positional(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--repo") i++;
+    if (["--repo", "--agent", "--cmd", "--only"].includes(args[i])) i++;
     else if (!args[i].startsWith("--")) out.push(args[i]);
   }
   return out;
@@ -69,6 +75,12 @@ async function main() {
     case "board":
       await board(flag(args, "--repo"));
       break;
+    case "run": {
+      const agent = flag(args, "--agent");
+      if (agent && agent !== "claude" && agent !== "codex") throw new Error("--agent must be claude or codex (or use --cmd)");
+      await run({ repo: flag(args, "--repo"), agent: agent as "claude" | "codex" | undefined, cmd: flag(args, "--cmd"), only: flag(args, "--only"), once: args.includes("--once"), dryRun: args.includes("--dry-run") });
+      break;
+    }
     case "help":
     case "--help":
     case "-h":
@@ -81,6 +93,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Fatal error:", err);
+  console.error(`✗ ${err instanceof Error ? err.message : String(err)}`);
+  if (process.env.TANDEM_DEBUG) console.error(err);
   process.exit(1);
 });

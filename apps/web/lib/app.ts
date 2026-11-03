@@ -359,7 +359,17 @@ export interface LiveSession {
   at: string;
 }
 
-export async function boardData(session: Session, repoId: string): Promise<{ board: BoardNode[]; plans: PlanProposal[]; live: LiveSession[] }> {
+export interface PlanRun {
+  id: string;
+  title: string;
+  by: string;
+  status: "waiting" | "running" | "finished" | "failed";
+  runner: string | null;
+  note: string | null;
+  at: string;
+}
+
+export async function boardData(session: Session, repoId: string): Promise<{ board: BoardNode[]; plans: PlanProposal[]; live: LiveSession[]; runs: PlanRun[] }> {
   return asSession(session, async (c) => {
     const items = (
       await c.query(
@@ -404,7 +414,16 @@ export async function boardData(session: Session, repoId: string): Promise<{ boa
       thinking: r.thinking,
       at: r.updated_at.toISOString(),
     }));
-    return { board, plans, live };
+    const runs = (
+      await c.query(
+        `SELECT b.id::text, b.title, p.display_name AS by, coalesce(b.run_status, 'waiting') AS status, b.run_runner, b.run_note,
+                coalesce(b.run_finished_at, b.run_started_at, b.decided_at) AS at
+         FROM board_plan b JOIN principal p ON p.id = b.proposed_by
+         WHERE b.repo_id = $1 AND b.status = 'accepted' ORDER BY b.decided_at DESC LIMIT 5`,
+        [repoId],
+      )
+    ).rows.map((r) => ({ id: r.id, title: r.title, by: r.by, status: r.status, runner: r.run_runner, note: r.run_note, at: r.at.toISOString() }));
+    return { board, plans, live, runs };
   });
 }
 

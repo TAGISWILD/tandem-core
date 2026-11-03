@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildPrompt, commandFor, pickAgent } from "../run.ts";
+
+const plan = {
+  id: "p1",
+  title: "Habit tracker",
+  summary: "Four phases",
+  proposed_by: "claude",
+  items: [
+    { id: "a", kind: "phase", title: "Foundation", status: "todo", parent: null },
+    { id: "b", kind: "task", title: "Storage wrapper", status: "todo", parent: "Foundation" },
+    { id: "c", kind: "task", title: "Done already", status: "done", parent: "Foundation" },
+  ],
+};
+
+test("the prompt lists open tasks with their ids and how to tick them", () => {
+  const p = buildPrompt("test-one", plan);
+  assert.match(p, /\[b\] Foundation › Storage wrapper/);
+  assert.doesNotMatch(p, /Done already/);
+  assert.match(p, /tandem_board_tick/);
+  assert.match(p, /repo "test-one"/);
+});
+
+test("the agent follows whoever proposed the plan, if installed", async () => {
+  assert.equal(await pickAgent({ proposed_by: "Codex" }, undefined, async () => true), "codex");
+  assert.equal(await pickAgent({ proposed_by: "claude" }, undefined, async () => true), "claude");
+  assert.equal(await pickAgent({ proposed_by: "Codex" }, undefined, async (b) => b === "claude"), "claude", "falls back to what's installed");
+  assert.equal(await pickAgent({ proposed_by: "Atharva" }, "codex", async () => false), "codex", "--agent wins");
+  assert.equal(await pickAgent({ proposed_by: "x" }, undefined, async () => false), null);
+});
+
+test("commands for each agent, and --cmd with or without {prompt}", () => {
+  assert.deepEqual(commandFor("claude", undefined, "P")!.args, ["-p", "P", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(commandFor("codex", undefined, "P")!.args, ["exec", "--full-auto", "P"]);
+  assert.deepEqual(commandFor(null, 'gemini --yolo -p {prompt}', "P"), { bin: "gemini", args: ["--yolo", "-p", "P"], label: "gemini" });
+  assert.deepEqual(commandFor(null, "my-agent --fast", "P")!.args, ["--fast", "P"]);
+});

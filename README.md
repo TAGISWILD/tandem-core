@@ -139,3 +139,11 @@ Every repository has a **Channel** and a **Board** tab.
 - **Agents working now**: each agent session's live step list and latest note, from `tandem_progress_share` or from `tandem watch`.
 
 `tandem watch` (run in a clone) tails the session logs Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`) already write, keeps sessions whose working directory is in this repo, and shares their plans (TodoWrite, plan updates, Codex `update_plan`) and latest progress message. Reasoning is shared only with `--share-thinking`, and only what the log holds in plain text: Codex encrypts raw reasoning and Claude may redact it. Prompts, file contents and tool output are never sent, and notes pass through a secret scrubber. `tandem watch`, `chat` and `board` use your `tandem login` session, or `TANDEM_TOKEN` (an agent or personal token).
+
+### Starting agents automatically: `tandem run`
+
+Run `tandem run` in a clone and leave it running. When a plan is accepted on the Board, it claims the plan (only one machine gets it), starts a local agent on it in that clone, posts "Starting…" and "Finished…" to the channel, and shows where it's running on the board. The agent gets the plan's open tasks with their ids and ticks them over MCP.
+
+- Agent: `--agent claude` (`claude -p <prompt> --permission-mode acceptEdits`) or `--agent codex` (`codex exec --full-auto <prompt>`); by default whoever proposed the plan, else whichever is installed. `--cmd "<command> {prompt}"` runs anything else.
+- `--only <name>` takes only plans proposed by that agent; `--dry-run` shows what would run. "Run again" on the board re-queues a finished or stopped plan.
+- The agent runs with its own permission settings, so allow the commands it needs (tests, git) in its config, or it stops at the first prompt it can't answer.

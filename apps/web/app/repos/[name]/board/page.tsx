@@ -3,7 +3,7 @@ import { atLeast, boardData, mcpUrl, type BoardNode } from "@/lib/app";
 import { LiveRefresh } from "../../../live";
 import { Ago } from "../../../ui";
 import { RepoFrame, repoContext } from "../repo-frame";
-import { AddItem, LiveSessionCard, PlanCard, StatusPicker, RemoveItem } from "./board-client";
+import { AddItem, LiveSessionCard, PlanCard, RerunPlan, StatusPicker, RemoveItem } from "./board-client";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ function Task({ node, repo, canTick, canEdit }: { node: BoardNode; repo: string;
 export default async function BoardPage({ params, searchParams }: Props) {
   const { name } = await params;
   const ctx = await repoContext(name, await searchParams, `/repos/${name}/board`);
-  const { board, plans, live } = await boardData(ctx.session, ctx.repo.id);
+  const { board, plans, live, runs } = await boardData(ctx.session, ctx.repo.id);
   const canTick = atLeast(ctx.session.role, "maintainer") || ctx.session.role === "agent";
   const canEdit = atLeast(ctx.session.role, "maintainer");
   const all = board.flatMap(tasksOf);
@@ -73,6 +73,34 @@ export default async function BoardPage({ params, searchParams }: Props) {
           {plans.map((p) => (
             <PlanCard key={p.id} plan={p} canDecide={canEdit} />
           ))}
+
+          {runs.length ? (
+            <ul className="bd-runs" aria-label="Accepted plans">
+              {runs.map((r) => (
+                <li key={r.id} className={`bd-run is-${r.status}`}>
+                  <span className="bd-run__dot" aria-hidden="true" />
+                  <span className="bd-run__title">{r.title}</span>
+                  <span className="bd-run__meta">
+                    {r.status === "waiting" ? (
+                      <>
+                        Accepted, waiting for an agent: run <span className="mono">tandem run</span> in a clone to start it automatically
+                      </>
+                    ) : r.status === "running" ? (
+                      <>
+                        Running on {r.runner} · started <Ago at={r.at} />
+                      </>
+                    ) : (
+                      <>
+                        {r.status === "finished" ? "Finished" : "Stopped"} on {r.runner}
+                        {r.note ? ` (${r.note})` : ""} · <Ago at={r.at} />
+                      </>
+                    )}
+                  </span>
+                  {canEdit && r.status !== "running" && r.status !== "waiting" ? <RerunPlan id={r.id} /> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
           {board.length ? (
             board.map((phase) => (

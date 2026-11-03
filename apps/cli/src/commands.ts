@@ -9,7 +9,7 @@ import { safeGit } from "@tandem/worktree";
 
 export async function loginCommand(): Promise<void> {
   console.log("══════════════════════════════════════════════════════════");
-  console.log("  Tandem CLI — WebAuthn Authentication Flow");
+  console.log("  Tandem CLI — sign in");
   console.log("══════════════════════════════════════════════════════════");
 
   try {
@@ -21,7 +21,7 @@ export async function loginCommand(): Promise<void> {
     console.log(`  Workspace:  ${creds.workspaceSlug} (${creds.workspaceId})`);
     console.log(`  Device ID:  ${creds.deviceId}`);
     console.log(`\nTokens securely saved to native OS keyring.`);
-    console.log(`Git credential helper configured for git.tandem.ethiccode.in`);
+    console.log(`Signed in to ${process.env.TANDEM_AUTH_HOST ?? "tandem.ethiccode.in"}.`);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`\n✗ Login failed: ${msg}`);

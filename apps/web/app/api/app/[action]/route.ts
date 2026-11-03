@@ -138,6 +138,10 @@ const actions: Record<string, (x: Ctx) => Promise<Result>> = {
     const n = (await c.query("SELECT tandem_plan_decide($1, $2) AS n", [str(body, "plan_id", 40), body.accept === true])).rows[0].n;
     return { body: { items: n } };
   },
+  "plan.rerun": async ({ c, body }) => {
+    await c.query("SELECT tandem_plan_run_update($1, NULL)", [str(body, "plan_id", 40)]);
+    return { body: { ok: true } };
+  },
   // Turn an agent session's live step list into a plan proposal (one phase).
   "plan.from_progress": async ({ c, body }) => {
     const repo = await repoByName(c, body);

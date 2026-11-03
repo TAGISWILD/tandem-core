@@ -171,3 +171,13 @@ export function LiveSessionCard({ s, repo, canPropose }: { s: LiveSession; repo:
     </Card>
   );
 }
+
+/** Puts a finished or stopped plan back in the queue for `tandem run`. */
+export function RerunPlan({ id }: { id: string }) {
+  const { run, pending } = useAction();
+  return (
+    <Button variant="ghost" size="sm" loading={pending} onClick={() => void run("plan.rerun", { plan_id: id })}>
+      Run again
+    </Button>
+  );
+}

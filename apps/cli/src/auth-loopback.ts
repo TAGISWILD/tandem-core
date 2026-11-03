@@ -283,7 +283,7 @@ export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promis
         options.onListening(port, expectedState, codeChallenge);
       }
 
-      console.log(`\nStarting WebAuthn login flow...`);
+      console.log(`\nOpening your browser to sign in...`);
       console.log(`If your browser does not open automatically, visit:\n${authUrl}\n`);
 
       if (options.openBrowser !== false) {
