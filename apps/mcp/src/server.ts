@@ -1,36 +1,43 @@
 // MCP endpoint (PLAN.md §6.6), Streamable HTTP in stateless mode.
-// Phase 1 exposes only `tandem_ping` so the ingress handshake can be verified;
-// the lease tools land in Phase 5.
+// Every request carries a per-principal bearer token, verified against
+// api_token (./auth.ts). Tools receive the caller's identity via
+// extra.authInfo. The lease tools land in Phase 5.
 
-import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import { authenticate, identityOf } from "./auth.ts";
 
-const token = process.env.TANDEM_BOOTSTRAP_TOKEN ?? "";
-if (token.length < 32) {
-  console.error("TANDEM_BOOTSTRAP_TOKEN must be set (at least 32 characters)");
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL must be set (a login user in the tandem_app group)");
   process.exit(1);
 }
-const tokenDigest = createHash("sha256").update(token).digest();
 const port = Number(process.env.PORT ?? 8090);
-
-function authorized(req: IncomingMessage): boolean {
-  const header = req.headers.authorization ?? "";
-  if (!header.startsWith("Bearer ")) return false;
-  const presented = createHash("sha256").update(header.slice("Bearer ".length)).digest();
-  return timingSafeEqual(presented, tokenDigest);
-}
 
 function buildServer(): McpServer {
   const server = new McpServer({ name: "tandem", version: "0.0.0" });
   server.registerTool(
     "tandem_ping",
-    { title: "Ping", description: "Health check for the Tandem MCP endpoint." },
-    async () => ({
-      content: [{ type: "text", text: JSON.stringify({ service: "tandem-mcp", phase: 1 }) }],
-    }),
+    { title: "Ping", description: "Health check; reports which principal and workspace the token resolves to." },
+    async (extra) => {
+      const who = identityOf(extra.authInfo);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              service: "tandem-mcp",
+              principal_id: who?.principalId,
+              workspace_id: who?.workspaceId,
+              role: who?.role,
+              scopes: extra.authInfo?.scopes,
+            }),
+          },
+        ],
+      };
+    },
   );
   return server;
 }
@@ -57,7 +64,16 @@ createServer(async (req, res) => {
     res.writeHead(404).end();
     return;
   }
-  if (!authorized(req)) {
+
+  let auth: AuthInfo | undefined;
+  try {
+    auth = await authenticate(req);
+  } catch (err) {
+    console.error("token verification failed", err);
+    jsonRpcError(res, 503, "authentication backend unavailable");
+    return;
+  }
+  if (!auth) {
     res.setHeader("www-authenticate", 'Bearer realm="tandem"');
     jsonRpcError(res, 401, "authentication required");
     return;
@@ -84,7 +100,7 @@ createServer(async (req, res) => {
   });
   try {
     await server.connect(transport);
-    await transport.handleRequest(req, res, body);
+    await transport.handleRequest(Object.assign(req, { auth }), res, body);
   } catch (err) {
     console.error("mcp request failed", err);
     if (!res.headersSent) jsonRpcError(res, 500, "internal error");

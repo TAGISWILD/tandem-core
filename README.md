@@ -57,8 +57,14 @@ docker compose exec postgres psql -U tandem -c "SELECT * FROM tandem_bootstrap_w
 
 Then open `http://localhost:8787/register?invite=<code>`.
 
-To create a repo:
+To create a repo, register it in the database, then create it on disk:
 
 ```bash
-docker compose exec -u tandem git-http git-http init-repo <workspace>/<repo>
+docker compose exec postgres psql -U tandem -c "INSERT INTO repo (workspace_id, name) SELECT id, '<repo>' FROM workspace WHERE slug = '<workspace>'"
 ```
+
+```bash
+docker compose exec git-http entrypoint init-repo <workspace>/<repo>
+```
+
+git-http and mcp take per-user tokens: a CLI session from `tandem login`, or a token from `tandem_issue_token()`. Git sends the token as the HTTP Basic password; MCP takes it as `Authorization: Bearer`.

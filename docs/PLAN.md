@@ -129,9 +129,18 @@ Phase 2 also delivers the auth from §5.1:
 - **Pre-auth access** goes only through `SECURITY DEFINER` functions. `tandem_app` can't read token hashes, challenges or codes.
 - **Rust toolchain** is 1.97, because `tree-sitter` 0.27 needs 1.90 or newer.
 
-**Still open in Phase 2:**
+**Per-user tokens in the services (done):**
 
-- **Token lookup in the services.** git-http, mcp and events-gw still use `TANDEM_BOOTSTRAP_TOKEN`. Switching them to `tandem_authenticate()` is next.
+- **git-http** checks every request against `api_token` through `tandem_authenticate()`.
+  - The repo is resolved inside a transaction scoped to the token's workspace, so RLS hides other tenants' repos (404).
+  - Fetch needs `git:read` and push needs `git:write` (403 otherwise). Browser `web_session` tokens are rejected.
+  - The shared pre-receive hook (`core.hooksPath`, shipped in the image) limits agent-role principals to `refs/tandem/agents/<self>/*`.
+- **mcp** verifies bearer tokens the same way and passes the caller's identity to tools through `extra.authInfo`.
+- Each service has its own database login (`tandem_git`, `tandem_mcp`) in the `tandem_app` group.
+- `scripts/smoke.sh` provisions two tenants plus human, agent and viewer tokens, and runs 26 checks.
+- Only events-gw (Antigravity) still uses `TANDEM_BOOTSTRAP_TOKEN`.
+
+**Still open in Phase 2:**
 - **The CLI in `apps/cli`** (Antigravity) still reads `?token=` from its loopback callback. It must use the §5.1 contract instead:
   1. Open `/cli/auth?port=&state=&code_challenge=<S256>&scopes=&device_label=`.
   2. Receive `?code=&state=` on the loopback callback.

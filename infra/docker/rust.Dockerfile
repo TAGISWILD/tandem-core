@@ -26,6 +26,8 @@ RUN apt-get update \
  && mkdir -p /data/repos \
  && chown tandem:tandem /data/repos
 COPY --from=build /out/git-http /usr/local/bin/git-http
+# Shared hooks: every repo points core.hooksPath here, so policy ships with the image.
+COPY services/git-http/hooks/ /usr/local/share/tandem/hooks/
 COPY infra/docker/git-http-entrypoint.sh /usr/local/bin/entrypoint
 ENV TANDEM_REPO_ROOT=/data/repos
 VOLUME /data/repos

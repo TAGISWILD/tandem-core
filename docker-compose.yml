@@ -2,6 +2,8 @@
 #   docker compose up --build -d && pnpm smoke
 name: tandem
 
+# Only events-gw (Antigravity) still uses the shared bootstrap token; git-http
+# and mcp verify per-principal tokens against api_token.
 x-bootstrap-token: &bootstrap-token
   TANDEM_BOOTSTRAP_TOKEN: ${TANDEM_BOOTSTRAP_TOKEN:?set TANDEM_BOOTSTRAP_TOKEN in .env}
 
@@ -44,11 +46,13 @@ services:
       context: .
       dockerfile: infra/docker/node.Dockerfile
       args: { PKG: "@tandem/mcp", ENTRY: apps/mcp/src/server.ts }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     environment:
-      <<: *bootstrap-token
+      DATABASE_URL: postgres://tandem_mcp:${TANDEM_MCP_DB_PASSWORD:?set TANDEM_MCP_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
       PORT: "8090"
 
-  # Placeholder until Antigravity's broker lands (PLAN.md §9).
+  # Owned by Antigravity (PLAN.md §9).
   events-gw:
     build:
       context: .
@@ -60,8 +64,10 @@ services:
 
   git-http:
     build: { context: ., dockerfile: infra/docker/rust.Dockerfile, target: git-http }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     environment:
-      <<: *bootstrap-token
+      DATABASE_URL: postgres://tandem_git:${TANDEM_GIT_DB_PASSWORD:?set TANDEM_GIT_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
     volumes: ["repos:/data/repos"]
 
   orchestrator:
@@ -78,6 +84,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       TANDEM_WEB_DB_PASSWORD: ${TANDEM_WEB_DB_PASSWORD}
       TANDEM_RELAY_DB_PASSWORD: ${TANDEM_RELAY_DB_PASSWORD:?set TANDEM_RELAY_DB_PASSWORD in .env}
+      TANDEM_GIT_DB_PASSWORD: ${TANDEM_GIT_DB_PASSWORD}
+      TANDEM_MCP_DB_PASSWORD: ${TANDEM_MCP_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/dev-init:/docker-entrypoint-initdb.d:ro

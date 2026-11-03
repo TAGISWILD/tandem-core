@@ -1,13 +1,18 @@
 //! Git Smart HTTP front end for bare repos (PLAN.md §4.3).
 //!
-//! Phase 0/1 scope: bootstrap-token auth, repo path validation, and a
-//! streaming bridge to `git http-backend`. Per-principal RBAC, event emission
-//! and lease fencing land in Phase 2+.
+//! Every request carries a per-principal token (HTTP Basic password, which is
+//! what `git` sends, or Bearer). The token is verified against `api_token` via
+//! `tandem_authenticate()`. The repo is resolved under the token's workspace
+//! RLS context, and the operation is checked against the token's scopes:
+//! `git:read` for fetch, `git:write` for push. The request is then streamed to
+//! `git http-backend`. Ref-level policy (agents push only to their own staging
+//! refs, genesis `.gitattributes`) lives in the shared pre-receive hook.
+
+mod auth;
 
 use std::{
     env,
     net::SocketAddr,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
@@ -24,7 +29,6 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::TryStreamExt;
-use subtle::ConstantTimeEq;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
@@ -32,45 +36,40 @@ use tokio::{
 };
 use tokio_util::io::{ReaderStream, StreamReader};
 
-const PRE_RECEIVE_HOOK: &str = include_str!("../hooks/pre-receive");
+use auth::{Db, Principal};
+
+const DEFAULT_HOOKS_DIR: &str = "/usr/local/share/tandem/hooks";
 
 struct AppState {
     repo_root: PathBuf,
-    token: Vec<u8>,
+    db: Db,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let repo_root =
-        PathBuf::from(env::var("TANDEM_REPO_ROOT").unwrap_or_else(|_| "/data/repos".into()));
+    let repo_root = PathBuf::from(env::var("TANDEM_REPO_ROOT").unwrap_or_else(|_| "/data/repos".into()));
 
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("init-repo") => {
-            let spec = args
-                .next()
-                .context("usage: git-http init-repo <workspace>/<repo>")?;
+            let spec = args.next().context("usage: git-http init-repo <workspace>/<repo>")?;
             return init_repo(&repo_root, &spec).await;
         }
         Some(other) => bail!("unknown command: {other}"),
         None => {}
     }
 
-    let token = env::var("TANDEM_BOOTSTRAP_TOKEN").context("TANDEM_BOOTSTRAP_TOKEN is not set")?;
-    if token.len() < 32 {
-        bail!("TANDEM_BOOTSTRAP_TOKEN must be at least 32 characters");
+    let db = Db::connect(&env::var("DATABASE_URL").context("DATABASE_URL is not set")?)?;
+    if let Err(err) = db.ping().await {
+        // Keep serving: requests fail closed (503) until the database is reachable.
+        tracing::warn!(error = %err, "database not reachable at startup");
     }
 
-    let state = Arc::new(AppState {
-        repo_root,
-        token: token.into_bytes(),
-    });
+    let state = Arc::new(AppState { repo_root, db });
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/git/{workspace}/{repo}/{*rest}", any(git_backend))
@@ -87,19 +86,33 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, "Basic realm=\"tandem\"")],
+        "authentication required\n",
+    )
+        .into_response()
+}
+
+fn unavailable(err: anyhow::Error) -> Response {
+    tracing::error!(error = %err, "database error");
+    (StatusCode::SERVICE_UNAVAILABLE, "authentication backend unavailable\n").into_response()
+}
+
 async fn git_backend(
     State(state): State<Arc<AppState>>,
     UrlPath((workspace, repo, rest)): UrlPath<(String, String, String)>,
     req: Request,
 ) -> Response {
-    if !authorized(&state.token, req.headers()) {
-        return (
-            StatusCode::UNAUTHORIZED,
-            [(header::WWW_AUTHENTICATE, "Basic realm=\"tandem\"")],
-            "authentication required\n",
-        )
-            .into_response();
-    }
+    let Some(token) = presented_token(req.headers()) else {
+        return unauthorized();
+    };
+    let principal = match state.db.authenticate(&token).await {
+        Ok(Some(p)) if p.kind != "web_session" => p, // browser sessions stay in the browser
+        Ok(_) => return unauthorized(),
+        Err(err) => return unavailable(err),
+    };
 
     let Some(repo_name) = repo.strip_suffix(".git") else {
         return StatusCode::NOT_FOUND.into_response();
@@ -109,13 +122,32 @@ async fn git_backend(
     if !valid_slug(&workspace)
         || !valid_slug(repo_name)
         || rest.split('/').any(|s| s.is_empty() || s == "." || s == "..")
-        || !state.repo_root.join(&workspace).join(&repo).is_dir()
     {
         return StatusCode::NOT_FOUND.into_response();
     }
 
+    // Under RLS, another tenant's repo looks exactly like a missing one.
+    let repo_id = match state.db.visible_repo(&principal, &workspace, repo_name).await {
+        Ok(Some(id)) => id,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(err) => return unavailable(err),
+    };
+    if !state.repo_root.join(&workspace).join(&repo).is_dir() {
+        tracing::error!(%workspace, %repo, "repo registered in the database but missing on disk");
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
+    let needed = if is_push(&rest, req.uri().query()) {
+        "git:write"
+    } else {
+        "git:read"
+    };
+    if !principal.has_scope(needed) {
+        return (StatusCode::FORBIDDEN, format!("token lacks the {needed} scope\n")).into_response();
+    }
+
     let path_info = format!("/{workspace}/{repo}/{rest}");
-    match run_http_backend(&state.repo_root, &path_info, req).await {
+    match run_http_backend(&state.repo_root, &path_info, &principal, &repo_id, req).await {
         Ok(resp) => resp,
         Err(err) => {
             tracing::error!(error = %err, %path_info, "git http-backend failed");
@@ -124,30 +156,23 @@ async fn git_backend(
     }
 }
 
-/// Accepts `Bearer <token>` or HTTP Basic with the token as the password,
-/// which is what `git` sends. The Basic username is ignored until
-/// per-principal tokens exist.
-fn authorized(expected: &[u8], headers: &HeaderMap) -> bool {
-    let Some(value) = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-    else {
-        return false;
-    };
-    let presented = if let Some(token) = value.strip_prefix("Bearer ") {
-        token.as_bytes().to_vec()
-    } else if let Some(encoded) = value.strip_prefix("Basic ") {
-        let Ok(decoded) = STANDARD.decode(encoded.trim()) else {
-            return false;
-        };
-        match decoded.iter().position(|&c| c == b':') {
-            Some(i) => decoded[i + 1..].to_vec(),
-            None => return false,
-        }
-    } else {
-        return false;
-    };
-    presented.ct_eq(expected).into()
+/// Push = the receive-pack service, either its advertisement or the pack upload.
+fn is_push(rest: &str, query: Option<&str>) -> bool {
+    rest == "git-receive-pack"
+        || (rest == "info/refs" && query.is_some_and(|q| q.split('&').any(|kv| kv == "service=git-receive-pack")))
+}
+
+/// `Bearer <token>`, or HTTP Basic with the token as the password (the
+/// username is ignored; the token alone identifies the principal).
+fn presented_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    if let Some(token) = value.strip_prefix("Bearer ") {
+        return Some(token.trim().to_string());
+    }
+    let decoded = STANDARD.decode(value.strip_prefix("Basic ")?.trim()).ok()?;
+    let decoded = String::from_utf8(decoded).ok()?;
+    let (_, password) = decoded.split_once(':')?;
+    (!password.is_empty()).then(|| password.to_string())
 }
 
 fn valid_slug(s: &str) -> bool {
@@ -161,19 +186,16 @@ fn valid_slug(s: &str) -> bool {
 
 /// Runs `git http-backend` as a CGI process, streaming the request body to its
 /// stdin and its stdout (after the CGI header block) back as the response.
+/// The authenticated principal reaches the pre-receive hook via TANDEM_* vars.
 async fn run_http_backend(
     repo_root: &Path,
     path_info: &str,
+    principal: &Principal,
+    repo_id: &str,
     req: Request,
 ) -> anyhow::Result<Response> {
     let (parts, body) = req.into_parts();
-    let hdr = |name: HeaderName| {
-        parts
-            .headers
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned)
-    };
+    let hdr = |name: HeaderName| parts.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
 
     let mut cmd = Command::new("git");
     cmd.arg("http-backend")
@@ -184,7 +206,13 @@ async fn run_http_backend(
         .env("PATH_INFO", path_info)
         .env("REQUEST_METHOD", parts.method.as_str())
         .env("QUERY_STRING", parts.uri.query().unwrap_or(""))
-        .env("REMOTE_USER", "bootstrap")
+        .env("REMOTE_USER", &principal.principal_id)
+        .env("TANDEM_PRINCIPAL_ID", &principal.principal_id)
+        .env("TANDEM_WORKSPACE_ID", &principal.workspace_id)
+        .env("TANDEM_ROLE", &principal.role)
+        .env("TANDEM_TOKEN_ID", &principal.token_id)
+        .env("TANDEM_TOKEN_KIND", &principal.kind)
+        .env("TANDEM_REPO_ID", repo_id)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
@@ -242,10 +270,11 @@ async fn run_http_backend(
     Ok(builder.body(Body::from_stream(ReaderStream::new(reader)))?)
 }
 
+/// Creates the bare repo on disk. Registering it in the `repo` table is a
+/// separate, database-side step (see README). Hooks come from the image's
+/// shared hooks dir, so updating the image updates every repo's policy.
 async fn init_repo(repo_root: &Path, spec: &str) -> anyhow::Result<()> {
-    let (workspace, repo) = spec
-        .split_once('/')
-        .context("expected <workspace>/<repo>")?;
+    let (workspace, repo) = spec.split_once('/').context("expected <workspace>/<repo>")?;
     if !valid_slug(workspace) || !valid_slug(repo) {
         bail!("workspace and repo must be lowercase slugs: {spec}");
     }
@@ -253,15 +282,21 @@ async fn init_repo(repo_root: &Path, spec: &str) -> anyhow::Result<()> {
     if dir.exists() {
         bail!("{} already exists", dir.display());
     }
+    let hooks = env::var("TANDEM_HOOKS_DIR").unwrap_or_else(|_| DEFAULT_HOOKS_DIR.into());
 
-    run_git(Command::new("git").args(["init", "--bare", "--initial-branch=main"]).arg(&dir)).await?;
-    for (key, value) in [("http.receivepack", "true"), ("receive.fsckObjects", "true")] {
+    run_git(
+        Command::new("git")
+            .args(["init", "--bare", "--initial-branch=main"])
+            .arg(&dir),
+    )
+    .await?;
+    for (key, value) in [
+        ("http.receivepack", "true"),
+        ("receive.fsckObjects", "true"),
+        ("core.hooksPath", hooks.as_str()),
+    ] {
         run_git(Command::new("git").arg("-C").arg(&dir).args(["config", key, value])).await?;
     }
-
-    let hook = dir.join("hooks/pre-receive");
-    tokio::fs::write(&hook, PRE_RECEIVE_HOOK).await?;
-    tokio::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).await?;
 
     println!("initialized {}", dir.display());
     Ok(())

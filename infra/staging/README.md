@@ -35,8 +35,9 @@ for app in web mcp git; do fly ips allocate-v6 --private -a "tandem-staging-$app
 # 2. Git volume (single Machine, PLAN.md §1).
 fly volumes create tandem_repos -a tandem-staging-git -r bom -s 10
 
-# 3. Secrets from the git-ignored .env.staging (template: .env.staging.example).
-for app in git mcp orch; do fly secrets import -a "tandem-staging-$app" < .env.staging; done
+# 3. Secrets: one git-ignored file per app (template: .env.staging.example),
+#    each with that app's own Neon login (tandem_git, tandem_mcp, ...).
+for app in web git mcp orch; do fly secrets import -a "tandem-staging-$app" < ".env.staging.$app"; done
 
 # 4. Certificates. For the proxied host, Fly validates over DNS-01: add the
 #    _acme-challenge CNAME that `fly certs add` prints.
@@ -67,10 +68,10 @@ The edge resolves upstreams at request time, so a missing backend (for example, 
 
 ## Verify (Phase 1 exit gate)
 
-Each run needs a fresh, empty repo. Run `entrypoint` rather than `git-http` directly: the entrypoint drops from root to `tandem`, so the new repo isn't owned by root.
+Each run needs a fresh, empty repo. Register it in Neon first: insert a `repo` row as the owner (see README). Then create it on disk with `entrypoint` rather than `git-http`; the entrypoint drops from root to `tandem`, so the repo isn't owned by root. `SMOKE_TOKEN` is a user token with `git:read` and `git:write`, for example from `tandem login`.
 
 ```bash
-export REPO="smoke/staging-$(date +%s)"
+export REPO="<workspace>/staging-$(date +%s)"
 fly ssh console -a tandem-staging-git -C "entrypoint init-repo $REPO"
-EDGE=https://tandem-staging.ethiccode.in GIT_EDGE=https://git.tandem-staging.ethiccode.in LOCAL=0 pnpm smoke
+EDGE=https://tandem-staging.ethiccode.in GIT_EDGE=https://git.tandem-staging.ethiccode.in LOCAL=0 SMOKE_TOKEN=... pnpm smoke
 ```

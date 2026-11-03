@@ -1,4 +1,5 @@
-# Private (Flycast only — no public IPs). Deploy from the repo root:
+# Private (Flycast only — no public IPs). Secrets: DATABASE_URL (tandem_web), TANDEM_RP_ID, TANDEM_RP_ORIGIN.
+# Deploy from the repo root:
 #   fly deploy . -c infra/fly/staging/web.fly.toml
 app = "tandem-staging-web"
 primary_region = "bom"

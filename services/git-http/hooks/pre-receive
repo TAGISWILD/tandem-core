@@ -1,10 +1,35 @@
 #!/bin/sh
-# Genesis rule (PLAN.md §7): every integrated ref must carry a root
-# .gitattributes containing `* text=auto eol=lf`.
-# TODO(phase-2): also reject CRLF in text blobs and emit git.push.rejected events.
+# Shared pre-receive policy, installed via core.hooksPath (PLAN.md §4.3, §7).
+# git-http passes the authenticated principal in TANDEM_* variables.
+#
+#  1. Agent-role principals may only update their own staging refs:
+#     refs/tandem/agents/<principal_id>/*
+#  2. Every integrated ref (refs/heads/*) must carry a root .gitattributes
+#     containing `* text=auto eol=lf`.
+# TODO(phase-3): reject CRLF in text blobs and emit git.push.rejected events.
 
 status=0
+reject() {
+  echo "tandem: $1 rejected: $2" >&2
+  status=1
+}
+
+if [ -z "${TANDEM_PRINCIPAL_ID:-}" ]; then
+  echo "tandem: push rejected: no authenticated principal" >&2
+  exit 1
+fi
+
 while read -r old new ref; do
+  if [ "${TANDEM_ROLE:-}" = agent ]; then
+    case "$ref" in
+      "refs/tandem/agents/$TANDEM_PRINCIPAL_ID/"*) ;;
+      *)
+        reject "$ref" "agents may only push to refs/tandem/agents/$TANDEM_PRINCIPAL_ID/*"
+        continue
+        ;;
+    esac
+  fi
+
   case "$ref" in
     refs/heads/*) ;;
     *) continue ;;
@@ -16,11 +41,9 @@ while read -r old new ref; do
   esac
 
   if ! git cat-file -e "$new:.gitattributes" 2>/dev/null; then
-    echo "tandem: $ref rejected: root .gitattributes is missing (PLAN.md §7)" >&2
-    status=1
+    reject "$ref" "root .gitattributes is missing (PLAN.md §7)"
   elif ! git show "$new:.gitattributes" | grep -qxF '* text=auto eol=lf'; then
-    echo "tandem: $ref rejected: root .gitattributes must contain '* text=auto eol=lf' (PLAN.md §7)" >&2
-    status=1
+    reject "$ref" "root .gitattributes must contain '* text=auto eol=lf' (PLAN.md §7)"
   fi
 done
 exit $status
