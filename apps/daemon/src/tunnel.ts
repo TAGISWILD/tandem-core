@@ -26,12 +26,14 @@ export class DaemonTunnel extends EventEmitter {
   private readonly heartbeatIntervalMs: number;
   private readonly reconnectBaseMs: number;
   private readonly reconnectMaxMs: number;
+  private readonly getTelemetry: () => NodeTelemetryPayload;
 
   constructor(
-    private readonly getTelemetry: () => NodeTelemetryPayload,
+    getTelemetry: () => NodeTelemetryPayload,
     config: TunnelConfig = {}
   ) {
     super();
+    this.getTelemetry = getTelemetry;
     this.gatewayUrl =
       config.gatewayUrl ??
       process.env.TANDEM_GATEWAY_URL ??

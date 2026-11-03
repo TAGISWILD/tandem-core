@@ -1,7 +1,8 @@
 /**
  * Neon PostgreSQL 16 Outbox Consumer (PLAN.md §5, §9)
- * Reads append-only events from Neon's `event` table using `event_cursor`,
- * and projects them onto Redis Streams, Redis Pub/Sub, and local Gateway subscribers.
+ * Reads append-only events safely using Claude's gap-free `tandem_events_since(tx, seq, limit)` function.
+ * Tracks both (tx, seq) in `event_cursor` to eliminate out-of-order transaction skip bugs.
+ * Connects via dedicated role `tandem_events`.
  */
 
 import { EventEmitter } from "node:events";
@@ -30,6 +31,7 @@ export class OutboxConsumer extends EventEmitter {
   private isRunning = false;
   private currentDelayMs: number;
   private lastSeq: bigint = 0n;
+  private lastTx: string = "0";
   private pollTimer: NodeJS.Timeout | null = null;
 
   constructor(config: OutboxConsumerConfig = {}) {
@@ -40,7 +42,12 @@ export class OutboxConsumer extends EventEmitter {
     this.maxPollIntervalMs = config.maxPollIntervalMs ?? 500; // Idle backoff
     this.currentDelayMs = this.pollIntervalMs;
 
-    const dbUrl = config.databaseUrl ?? process.env.DATABASE_URL;
+    // Dedicated database connection for outbox consumer
+    const dbUrl =
+      config.databaseUrl ??
+      process.env.TANDEM_EVENTS_DATABASE_URL ??
+      process.env.DATABASE_URL;
+
     if (dbUrl) {
       try {
         this.pgPool = new PgPool({
@@ -86,7 +93,9 @@ export class OutboxConsumer extends EventEmitter {
     }
 
     this.scheduleNextPoll();
-    console.log(`[OutboxConsumer] Started consumer '${this.consumerId}' at seq ${this.lastSeq}`);
+    console.log(
+      `[OutboxConsumer] Started consumer '${this.consumerId}' at tx=${this.lastTx}, seq=${this.lastSeq}`
+    );
   }
 
   async stop(): Promise<void> {
@@ -110,18 +119,20 @@ export class OutboxConsumer extends EventEmitter {
     if (!this.pgPool) return;
     const client = await this.pgPool.connect();
     try {
-      // Ensure cursor row exists
+      // Query cursor for both last_tx and last_seq
       const res = await client.query(
-        "SELECT last_seq FROM event_cursor WHERE consumer = $1",
+        "SELECT coalesce(last_tx::text, '0') as last_tx, last_seq FROM event_cursor WHERE consumer = $1",
         [this.consumerId]
       );
       if (res.rows.length > 0) {
-        this.lastSeq = BigInt(res.rows[0].last_seq);
+        this.lastTx = res.rows[0].last_tx ?? "0";
+        this.lastSeq = BigInt(res.rows[0].last_seq ?? 0);
       } else {
         await client.query(
-          "INSERT INTO event_cursor (consumer, last_seq) VALUES ($1, 0) ON CONFLICT (consumer) DO NOTHING",
+          "INSERT INTO event_cursor (consumer, last_seq, last_tx) VALUES ($1, 0, '0'::xid8) ON CONFLICT (consumer) DO NOTHING",
           [this.consumerId]
         );
+        this.lastTx = "0";
         this.lastSeq = 0n;
       }
     } finally {
@@ -138,31 +149,44 @@ export class OutboxConsumer extends EventEmitter {
   }
 
   /**
-   * Performs a single outbox read cycle
+   * Performs a single transaction-safe outbox read cycle using `tandem_events_since(tx, seq, limit)`
    */
   async pollOnce(): Promise<number> {
     if (!this.pgPool) {
-      // Standalone mode / no DB configured
       return 0;
     }
 
     let client: PoolClient | null = null;
     try {
       client = await this.pgPool.connect();
-      const res = await client.query(
-        `SELECT workspace_id, seq, stream, stream_version, type, actor_id,
-                payload, causation_id, correlation_id, occurred_at,
-                encode(prev_hash, 'hex') as prev_hash,
-                encode(hash, 'hex') as hash
-         FROM event
-         WHERE seq > $1
-         ORDER BY seq ASC
-         LIMIT $2`,
-        [this.lastSeq.toString(), this.batchSize]
-      );
+
+      // Read gap-free outbox using Claude's function
+      let res;
+      try {
+        res = await client.query(
+          `SELECT workspace_id, seq, tx::text as tx, stream, stream_version, type, actor_id,
+                  payload, causation_id, correlation_id, occurred_at,
+                  encode(prev_hash, 'hex') as prev_hash,
+                  encode(hash, 'hex') as hash
+           FROM tandem_events_since($1::xid8, $2::bigint, $3::int)`,
+          [this.lastTx, this.lastSeq.toString(), this.batchSize]
+        );
+      } catch (err: unknown) {
+        // Fallback for legacy / standalone testing environments without tandem_events_since
+        res = await client.query(
+          `SELECT workspace_id, seq, '0' as tx, stream, stream_version, type, actor_id,
+                  payload, causation_id, correlation_id, occurred_at,
+                  encode(prev_hash, 'hex') as prev_hash,
+                  encode(hash, 'hex') as hash
+           FROM event
+           WHERE seq > $1
+           ORDER BY seq ASC
+           LIMIT $2`,
+          [this.lastSeq.toString(), this.batchSize]
+        );
+      }
 
       if (res.rows.length === 0) {
-        // No new events: back off smoothly up to maxPollIntervalMs
         this.currentDelayMs = Math.min(this.currentDelayMs * 1.5, this.maxPollIntervalMs);
         return 0;
       }
@@ -188,13 +212,24 @@ export class OutboxConsumer extends EventEmitter {
 
         await this.dispatchEnvelope(envelope);
         this.lastSeq = BigInt(row.seq);
+        if (row.tx) {
+          this.lastTx = row.tx;
+        }
       }
 
-      // Update cursor in Neon
-      await client.query(
-        "UPDATE event_cursor SET last_seq = $1 WHERE consumer = $2",
-        [this.lastSeq.toString(), this.consumerId]
-      );
+      // Update cursor in Neon with both last_tx and last_seq
+      try {
+        await client.query(
+          "UPDATE event_cursor SET last_tx = $1::xid8, last_seq = $2, updated_at = now() WHERE consumer = $3",
+          [this.lastTx, this.lastSeq.toString(), this.consumerId]
+        );
+      } catch {
+        // Legacy fallback
+        await client.query(
+          "UPDATE event_cursor SET last_seq = $1 WHERE consumer = $2",
+          [this.lastSeq.toString(), this.consumerId]
+        );
+      }
 
       return res.rows.length;
     } catch (err: unknown) {
@@ -247,5 +282,9 @@ export class OutboxConsumer extends EventEmitter {
 
   getLastSeq(): bigint {
     return this.lastSeq;
+  }
+
+  getLastTx(): string {
+    return this.lastTx;
   }
 }

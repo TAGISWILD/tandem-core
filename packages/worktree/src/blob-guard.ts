@@ -5,7 +5,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { safeGit } from "./exec.js";
+import { safeGit } from "./exec.ts";
 
 export const MAX_BLOB_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
 
@@ -17,7 +17,10 @@ export interface OversizedFile {
 }
 
 export class BlobSizeExceededError extends Error {
-  constructor(public readonly oversizedFiles: OversizedFile[], public readonly limitBytes: number) {
+  readonly oversizedFiles: OversizedFile[];
+  readonly limitBytes: number;
+
+  constructor(oversizedFiles: OversizedFile[], limitBytes: number) {
     const limitMB = Math.round(limitBytes / (1024 * 1024));
     const fileList = oversizedFiles
       .map((f) => `  - ${f.relativePath} (${f.sizeMB} MB)`)
@@ -26,6 +29,8 @@ export class BlobSizeExceededError extends Error {
       `Tandem pre-push guard rejected: ${oversizedFiles.length} file(s) exceed the ${limitMB}MB limit for refs/tandem/agents/*:\n${fileList}\n\nRecommendation: Use Git LFS or external S3/R2 storage for large artifacts.`
     );
     this.name = "BlobSizeExceededError";
+    this.oversizedFiles = oversizedFiles;
+    this.limitBytes = limitBytes;
   }
 }
 

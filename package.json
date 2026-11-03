@@ -6,9 +6,11 @@
     "node": ">=24"
   },
   "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r typecheck",
     "stack": "docker compose up --build -d",
     "stack:down": "docker compose down",
-    "smoke": "bash scripts/smoke.sh",
-    "typecheck": "pnpm -r typecheck"
+    "smoke": "bash scripts/smoke.sh"
   }
 }

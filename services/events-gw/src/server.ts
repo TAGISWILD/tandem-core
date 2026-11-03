@@ -1,6 +1,7 @@
 /**
  * Tandem Event Gateway Server (/api/events) (PLAN.md §9)
- * Full Production Implementation
+ * Pure WebSocket Engine backed by Redis Streams, Pub/Sub, and Neon Outbox.
+ * Telemetry heartbeats stream exclusively as typed frames over /api/events.
  */
 
 import { createServer } from "node:http";
@@ -18,7 +19,7 @@ const port = Number(process.env.PORT ?? 8080);
 
 // Initialize Outbox Consumer
 const outbox = new OutboxConsumer({
-  databaseUrl: process.env.DATABASE_URL,
+  databaseUrl: process.env.TANDEM_EVENTS_DATABASE_URL ?? process.env.DATABASE_URL,
   redisUrl: process.env.REDIS_URL,
 });
 
@@ -32,8 +33,8 @@ const gateway = new EventsGateway(outbox, telemetryStore, {
   bootstrapToken: token,
 });
 
-// HTTP Server
-const server = createServer(async (req, res) => {
+// HTTP Server: Health check and WebSocket upgrade endpoint
+const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://internal");
 
   if (url.pathname === "/healthz") {
@@ -41,47 +42,7 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // Telemetry REST fallback (MANDATORY: Requires Bearer authentication)
-  if (url.pathname === "/api/telemetry") {
-    if (!gateway.isAuthorized(req)) {
-      res.writeHead(401, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "Unauthorized: Missing or invalid Bearer token" }));
-      return;
-    }
-
-    if (req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-      req.on("end", async () => {
-        try {
-          const payload = JSON.parse(body);
-          await telemetryStore.recordTelemetry(payload);
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ status: "ok" }));
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          res.writeHead(400, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: `Invalid telemetry JSON: ${msg}` }));
-        }
-      });
-      return;
-    }
-
-    if (req.method === "GET") {
-      try {
-        const activeNodes = await telemetryStore.getActiveNodes();
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ active_nodes: activeNodes, count: activeNodes.length }));
-        return;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: msg }));
-        return;
-      }
-    }
-  }
-
+  // All runtime telemetry & events flow over WebSocket; raw HTTP returns 426
   res.writeHead(426, { "content-type": "text/plain" }).end("upgrade required\n");
 });
 

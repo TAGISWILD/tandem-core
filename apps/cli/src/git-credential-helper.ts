@@ -5,7 +5,7 @@
  */
 
 import readline from "node:readline";
-import { NativeKeyring } from "./keyring.js";
+import { NativeKeyring } from "./keyring.ts";
 
 export async function runGitCredentialHelper(action: string): Promise<void> {
   const rl = readline.createInterface({

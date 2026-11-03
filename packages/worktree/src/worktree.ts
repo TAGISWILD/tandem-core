@@ -6,9 +6,9 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { GitMutexController } from "./mutex.js";
-import { safeGit, GitExecutionError } from "./exec.js";
-import { BlobGuard } from "./blob-guard.js";
+import { GitMutexController } from "./mutex.ts";
+import { safeGit, GitExecutionError } from "./exec.ts";
+import { BlobGuard } from "./blob-guard.ts";
 
 export interface WorktreeInfo {
   taskId: string;

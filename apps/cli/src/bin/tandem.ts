@@ -3,7 +3,7 @@
  * Tandem CLI Entrypoint (PLAN.md §9 & Runtime Addendum)
  */
 
-import { loginCommand, logoutCommand, whoamiCommand, syncCommand } from "../commands.js";
+import { loginCommand, logoutCommand, whoamiCommand, syncCommand } from "../commands.ts";
 
 function printHelp(): void {
   console.log(`

@@ -1,22 +1,32 @@
 /**
- * Ephemeral Loopback Server for WebAuthn Browser Flow (PLAN.md §9 & Runtime Addendum)
- * Spins up on a random loopback port, generates CSRF nonce, opens user browser,
- * and handles the token exchange callback.
+ * Ephemeral Loopback Server for WebAuthn Browser Flow (PLAN.md §5.1 & §9)
+ * PKCE Flow (RFC 7636 & RFC 8252):
+ * 1. Generates cryptographic CSRF state and S256 PKCE code_verifier / code_challenge
+ * 2. Starts loopback server on ephemeral port (127.0.0.1:<port>)
+ * 3. Opens browser: /cli/auth?port=...&state=...&code_challenge=...
+ * 4. Receives /callback?code=...&state=...
+ * 5. POSTs /api/auth/cli/token { code, code_verifier, client_id: "tandem-cli" }
+ * 6. Returns opaque bearer session token (tdm_cli_...) for OS keyring storage
  */
 
 import http from "node:http";
+import https from "node:https";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
-import type { StoredToken } from "./keyring.js";
-import { NativeKeyring } from "./keyring.js";
+import type { StoredToken } from "./keyring.ts";
+import { NativeKeyring } from "./keyring.ts";
 
 export interface LoopbackAuthOptions {
   authHost?: string;
+  apiHost?: string;
   timeoutMs?: number;
   openBrowser?: boolean;
   port?: number;
   state?: string;
-  onListening?: (port: number, state: string) => void;
+  codeVerifier?: string;
+  onListening?: (port: number, state: string, codeChallenge: string) => void;
+  /** Custom token redeemer for testing / offline mocks */
+  redeemToken?: (code: string, codeVerifier: string) => Promise<StoredToken>;
 }
 
 export function openUrl(url: string): void {
@@ -111,9 +121,90 @@ const CINNABAR_SUCCESS_HTML = `<!DOCTYPE html>
 </body>
 </html>`;
 
+/**
+ * Executes HTTP POST to exchange PKCE one-time code for opaque session token
+ */
+export async function redeemCliCode(
+  apiHost: string,
+  code: string,
+  codeVerifier: string
+): Promise<StoredToken> {
+  const isLocal = apiHost.startsWith("localhost") || apiHost.startsWith("127.0.0.1");
+  const protocol = isLocal ? "http:" : "https:";
+  const url = `${protocol}//${apiHost}/api/auth/cli/token`;
+
+  const payload = JSON.stringify({
+    code,
+    code_verifier: codeVerifier,
+    client_id: "tandem-cli",
+  });
+
+  return new Promise<StoredToken>((resolve, reject) => {
+    const client = isLocal ? http : https;
+    const req = client.request(
+      url,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(payload),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          if ((res.statusCode ?? 0) >= 400) {
+            reject(new Error(`Token redemption failed (${res.statusCode}): ${data}`));
+            return;
+          }
+
+          try {
+            const body = JSON.parse(data);
+            const token = body.access_token ?? body.token;
+            if (!token) {
+              reject(new Error("Response missing access_token"));
+              return;
+            }
+
+            const creds: StoredToken = {
+              token,
+              userId: body.principal_id ?? body.user_id ?? "usr_default",
+              displayName: body.principal_id ?? "Developer",
+              workspaceId: body.workspace?.id ?? body.workspace_id ?? "ws_default",
+              workspaceSlug: body.workspace?.slug ?? body.workspace_slug ?? "tandem",
+              deviceId: NativeKeyring.getDeviceId(),
+              issuedAt: Date.now(),
+            };
+            resolve(creds);
+          } catch (err: unknown) {
+            reject(new Error(`Failed to parse token response: ${(err as Error).message}`));
+          }
+        });
+      }
+    );
+
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promise<StoredToken> {
-  const authHost = options.authHost ?? "tandem.ethiccode.in";
+  const authHost = options.authHost ?? process.env.TANDEM_AUTH_HOST ?? "tandem.ethiccode.in";
+  const apiHost = options.apiHost ?? process.env.TANDEM_API_HOST ?? authHost;
   const timeoutMs = options.timeoutMs ?? 120000; // 2 minutes
+
+  // 1. Generate PKCE parameters (RFC 7636)
+  // code_verifier: 32 random bytes in base64url (43 chars, url-safe)
+  const codeVerifier = options.codeVerifier ?? crypto.randomBytes(32).toString("base64url");
+  // code_challenge: S256(code_verifier)
+  const codeChallenge = crypto
+    .createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+
+  // CSRF state nonce: 32 random bytes in hex (64 chars, url-safe)
   const expectedState = options.state ?? crypto.randomBytes(32).toString("hex");
   const targetPort = options.port ?? 0;
 
@@ -138,11 +229,7 @@ export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promis
         }
 
         const stateParam = url.searchParams.get("state");
-        const token = url.searchParams.get("token");
-        const userId = url.searchParams.get("user_id") ?? "usr_bootstrap";
-        const displayName = url.searchParams.get("display_name") ?? "Developer";
-        const workspaceId = url.searchParams.get("workspace_id") ?? "ws_default";
-        const workspaceSlug = url.searchParams.get("workspace_slug") ?? "tandem";
+        const code = url.searchParams.get("code");
 
         if (!stateParam || stateParam !== expectedState) {
           res.writeHead(403, { "Content-Type": "text/plain" });
@@ -152,30 +239,32 @@ export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promis
           return;
         }
 
-        if (!token) {
+        if (!code) {
           res.writeHead(400, { "Content-Type": "text/plain" });
-          res.end("Missing token parameter in authentication callback.\n");
+          res.end("Missing code parameter in authorization callback.\n");
           cleanup();
-          reject(new Error("Missing token parameter"));
+          reject(new Error("Missing code parameter"));
           return;
         }
 
-        // Send Cinnabar-styled success page
+        // Send Cinnabar-styled success page to browser immediately
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(CINNABAR_SUCCESS_HTML);
 
-        const creds: StoredToken = {
-          token,
-          userId,
-          displayName,
-          workspaceId,
-          workspaceSlug,
-          deviceId: NativeKeyring.getDeviceId(),
-          issuedAt: Date.now(),
-        };
-
-        cleanup();
-        resolve(creds);
+        // Step 4: Exchange code for opaque bearer token via PKCE
+        try {
+          let creds: StoredToken;
+          if (options.redeemToken) {
+            creds = await options.redeemToken(code, codeVerifier);
+          } else {
+            creds = await redeemCliCode(apiHost, code, codeVerifier);
+          }
+          cleanup();
+          resolve(creds);
+        } catch (tokenErr: unknown) {
+          cleanup();
+          reject(tokenErr);
+        }
       } catch (err: unknown) {
         res.writeHead(500).end("Internal server error");
         cleanup();
@@ -186,10 +275,11 @@ export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promis
     server.listen(targetPort, "127.0.0.1", () => {
       const address = server.address() as import("node:net").AddressInfo;
       const port = address.port;
-      const authUrl = `https://${authHost}/cli/auth?port=${port}&state=${expectedState}`;
+      const protocol = authHost.startsWith("localhost") || authHost.startsWith("127.0.0.1") ? "http:" : "https:";
+      const authUrl = `${protocol}//${authHost}/cli/auth?port=${port}&state=${expectedState}&code_challenge=${codeChallenge}&code_challenge_method=S256`;
 
       if (options.onListening) {
-        options.onListening(port, expectedState);
+        options.onListening(port, expectedState, codeChallenge);
       }
 
       console.log(`\nStarting WebAuthn login flow...`);

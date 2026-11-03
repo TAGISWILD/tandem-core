@@ -3,7 +3,7 @@
  * Used by `/api/events` gateway and client edge nodes.
  */
 
-import type { EventEnvelope } from "./events.js";
+import type { EventEnvelope } from "./events.ts";
 
 export const WS_SUBPROTOCOL = "tandem-v1";
 
