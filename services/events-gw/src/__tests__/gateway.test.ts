@@ -201,3 +201,175 @@ test("gateway handles authentication, subscriptions, and event broadcasting", as
   server.closeAllConnections?.();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
+
+test("gateway coordinates end-to-end CNP task auction across connected daemons", async () => {
+  const bootstrapToken = "01234567890123456789012345678901";
+  const outbox = new OutboxConsumer();
+  const telemetry = new TelemetryStore();
+  const gateway = new EventsGateway(outbox, telemetry, {
+    bootstrapToken,
+  });
+
+  const server = createServer((req, res) => res.writeHead(404).end());
+  server.on("upgrade", (req, socket, head) => {
+    if (!gateway.isAuthorized(req)) {
+      socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      return;
+    }
+    gateway.handleUpgrade(req, socket, head);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as import("node:net").AddressInfo).port;
+
+  // Connect 2 mock daemons: Daemon A (Mac M3) and Daemon B (Windows)
+  const clientA = new WebSocket(`ws://127.0.0.1:${port}/api/events`, {
+    headers: { Authorization: `Bearer ${bootstrapToken}` },
+  });
+  const clientB = new WebSocket(`ws://127.0.0.1:${port}/api/events`, {
+    headers: { Authorization: `Bearer ${bootstrapToken}` },
+  });
+
+  await Promise.all([
+    new Promise((r) => clientA.on("open", r)),
+    new Promise((r) => clientB.on("open", r)),
+  ]);
+
+  let cfpReceivedA: any = null;
+  let cfpReceivedB: any = null;
+  let awardReceivedA: any = null;
+  let rejReceivedB: any = null;
+
+  clientA.on("message", (raw) => {
+    try {
+      const parsed = JSON.parse(raw.toString());
+      if (parsed.type === "auction.cfp" || parsed.payload?.type === "auction.cfp") {
+        cfpReceivedA = parsed.type ? parsed : parsed.payload;
+        // Submit competitive bid from Daemon A
+        clientA.send(
+          JSON.stringify({
+            type: "auction.bid",
+            cfp_id: cfpReceivedA.cfp_id,
+            task_id: cfpReceivedA.task_id,
+            node_id: "node_mac_m3",
+            agent_id: "agent_antigravity",
+            timestamp: Date.now(),
+            metrics: {
+              round_trip_latency_ms: 10,
+              available_memory_bytes: 16 * 1024 * 1024 * 1024,
+              cpu_idle_pct: 85,
+              gpu_idle_pct: 90,
+              local_model_loaded: "qwen2.5-coder:32b",
+              cost_per_task_usd: 0.002,
+              capabilities: ["tree-sitter", "darwin", "apple-silicon"],
+            },
+          })
+        );
+      } else if (parsed.type === "auction.award" || parsed.payload?.type === "auction.award") {
+        awardReceivedA = parsed.type ? parsed : parsed.payload;
+      }
+    } catch {}
+  });
+
+  clientB.on("message", (raw) => {
+    try {
+      const parsed = JSON.parse(raw.toString());
+      if (parsed.type === "auction.cfp" || parsed.payload?.type === "auction.cfp") {
+        cfpReceivedB = parsed.type ? parsed : parsed.payload;
+        // Submit lower-scoring bid from Daemon B
+        clientB.send(
+          JSON.stringify({
+            type: "auction.bid",
+            cfp_id: cfpReceivedB.cfp_id,
+            task_id: cfpReceivedB.task_id,
+            node_id: "node_win_pc",
+            agent_id: "agent_claude",
+            timestamp: Date.now(),
+            metrics: {
+              round_trip_latency_ms: 120,
+              available_memory_bytes: 8 * 1024 * 1024 * 1024,
+              cpu_idle_pct: 40,
+              gpu_idle_pct: 0,
+              cost_per_task_usd: 0.05,
+              capabilities: ["tree-sitter", "win32"],
+            },
+          })
+        );
+      } else if (parsed.type === "auction.rejection" || parsed.payload?.type === "auction.rejection") {
+        rejReceivedB = parsed.type ? parsed : parsed.payload;
+      }
+    } catch {}
+  });
+
+  // Trigger task auction
+  const auctionStart = Date.now();
+  const auctionPromise = gateway.triggerTaskAuction(
+    {
+      task_id: "task_gw_swarm_01",
+      repo_id: "00000000-0000-0000-0000-000000000001",
+      workspace_id: "00000000-0000-0000-0000-000000000002",
+      base_commit: "base_sha",
+      requirements: {
+        required_capabilities: ["tree-sitter"],
+        minimum_free_memory_bytes: 1024 * 1024 * 1024,
+      },
+    },
+    { auctionWindowMs: 50 }
+  );
+
+  const result = await auctionPromise;
+  const auctionDuration = Date.now() - auctionStart;
+
+  assert.equal(result.awarded, true);
+  assert.equal(result.totalBidsReceived, 2);
+  assert.ok(auctionDuration < 200, `Auction duration was ${auctionDuration}ms (expected < 200ms)`);
+  assert.equal(result.award?.node_id, "node_mac_m3");
+
+  // Wait for client frames to settle
+  for (let i = 0; i < 20; i++) {
+    if (awardReceivedA && rejReceivedB) break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+
+  assert.ok(awardReceivedA, "Daemon A received AuctionAwardFrame");
+  assert.equal(awardReceivedA.node_id, "node_mac_m3");
+  assert.ok(awardReceivedA.lease_token.startsWith("tdm_lease_"));
+
+  assert.ok(rejReceivedB, "Daemon B received AuctionRejectionFrame");
+  assert.equal(rejReceivedB.node_id, "node_win_pc");
+  assert.equal(rejReceivedB.reason, "HIGHER_SCORE_SELECTED");
+
+  // Daemon A sends task.claimed frame
+  let claimedEventReceived = false;
+  gateway.once("task_claimed", (payload) => {
+    if (payload.task_id === "task_gw_swarm_01") {
+      claimedEventReceived = true;
+    }
+  });
+
+  clientA.send(
+    JSON.stringify({
+      type: "task.claimed",
+      payload: {
+        task_id: "task_gw_swarm_01",
+        node_id: "node_mac_m3",
+        agent_id: "agent_antigravity",
+        lease_token: awardReceivedA.lease_token,
+      },
+    })
+  );
+
+  for (let i = 0; i < 20; i++) {
+    if (claimedEventReceived) break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.equal(claimedEventReceived, true);
+
+  clientA.terminate();
+  clientB.terminate();
+  await gateway.close();
+  await outbox.stop();
+  await telemetry.close();
+  server.closeAllConnections?.();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});

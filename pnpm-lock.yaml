@@ -6,7 +6,14 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      ws:
+        specifier: ^8.18.0
+        version: 8.22.1
 
   apps/cli:
     dependencies:
@@ -26,6 +33,9 @@ importers:
 
   apps/daemon:
     dependencies:
+      '@tandem/arbiter':
+        specifier: workspace:*
+        version: link:../../packages/arbiter
       '@tandem/cli':
         specifier: workspace:*
         version: link:../cli
@@ -187,6 +197,9 @@ importers:
 
   services/events-gw:
     dependencies:
+      '@tandem/arbiter':
+        specifier: workspace:*
+        version: link:../../packages/arbiter
       '@tandem/events':
         specifier: workspace:*
         version: link:../../packages/events

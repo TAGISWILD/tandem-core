@@ -6,6 +6,7 @@
 import { NativeKeyring } from "@tandem/cli";
 import { TelemetryHarvester } from "../harvester.ts";
 import { DaemonTunnel } from "../tunnel.ts";
+import { SwarmAgent } from "../swarm-agent.ts";
 
 async function main() {
   console.log("══════════════════════════════════════════════════════════");
@@ -15,6 +16,7 @@ async function main() {
   const creds = await NativeKeyring.getCredentials();
   const deviceId = NativeKeyring.getDeviceId();
   const nodeId = `node_${deviceId}`;
+  const agentId = creds?.userId ?? nodeId;
 
   if (!creds) {
     console.warn("⚠️  Warning: No active credentials in native OS keyring.");
@@ -27,11 +29,17 @@ async function main() {
 
   const harvester = new TelemetryHarvester(nodeId);
   const tunnel = new DaemonTunnel(() => harvester.sample());
+  const swarm = new SwarmAgent(tunnel, harvester, {
+    nodeId,
+    agentId,
+  });
 
   await tunnel.start();
+  await swarm.start();
 
   const shutdown = async () => {
     console.log("\n[tandem-daemon] Shutting down gracefully...");
+    await swarm.stop();
     await tunnel.stop();
     process.exit(0);
   };
