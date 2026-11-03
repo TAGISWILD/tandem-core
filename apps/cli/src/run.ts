@@ -23,6 +23,7 @@ export interface RunOptions {
   only?: string; // only plans proposed by this agent/person name
   once?: boolean;
   dryRun?: boolean;
+  allow?: string[]; // extra tools headless Claude may use, e.g. "Bash(npm test:*)"
   intervalMs?: number;
   log?: (line: string) => void;
 }
@@ -67,7 +68,7 @@ export function buildPrompt(repo: string, plan: ReadyPlan): string {
 /** What headless Claude may do without asking: report to Tandem and commit locally. */
 export const CLAUDE_ALLOWED = ["mcp__tandem", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git log:*)"];
 
-export function commandFor(agent: "claude" | "codex" | null, cmd: string | undefined, prompt: string): { bin: string; args: string[]; label: string } | null {
+export function commandFor(agent: "claude" | "codex" | null, cmd: string | undefined, prompt: string, allow: string[] = []): { bin: string; args: string[]; label: string } | null {
   if (cmd) {
     const parts = cmd.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map((p) => p.replace(/^["']|["']$/g, "")) ?? [];
     const withPrompt = parts.includes("{prompt}") ? parts.map((p) => (p === "{prompt}" ? prompt : p)) : [...parts, prompt];
@@ -76,7 +77,7 @@ export function commandFor(agent: "claude" | "codex" | null, cmd: string | undef
   if (agent === "claude") {
     return {
       bin: "claude",
-      args: ["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", CLAUDE_ALLOWED.join(" ")],
+      args: ["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", [...CLAUDE_ALLOWED, ...allow].join(" ")],
       label: "Claude Code",
     };
   }
@@ -96,6 +97,21 @@ async function say(client: Api, repo: string, text: string): Promise<void> {
   await client.call("channel.post", { repo, text, via: "tandem run" }).catch(() => {});
 }
 
+/** Current status of the plan's tasks, by id. */
+async function taskStates(client: Api, repo: string, plan: ReadyPlan): Promise<Map<string, string>> {
+  const ids = new Set(plan.items.filter((i) => i.kind === "task").map((i) => i.id));
+  const { board } = await client.call("board", { repo });
+  const out = new Map<string, string>();
+  const walk = (nodes: { id: string; status: string; children?: unknown[] }[]) => {
+    for (const n of nodes) {
+      if (ids.has(n.id)) out.set(n.id, n.status);
+      walk((n.children ?? []) as typeof nodes);
+    }
+  };
+  walk(board);
+  return out;
+}
+
 export async function run(opts: RunOptions = {}): Promise<void> {
   const log = opts.log ?? ((l: string) => console.log(l));
   const client = await api();
@@ -113,7 +129,7 @@ export async function run(opts: RunOptions = {}): Promise<void> {
       if (opts.only && plan.proposed_by.toLowerCase() !== opts.only.toLowerCase()) continue;
       const agent = opts.cmd ? null : await pickAgent(plan, opts.agent);
       const prompt = buildPrompt(repo, plan);
-      const command = commandFor(agent, opts.cmd, prompt);
+      const command = commandFor(agent, opts.cmd, prompt, opts.allow);
       if (!command) {
         log(`! "${plan.title}" is ready, but neither claude nor codex is installed here. Pass --cmd "<your agent command>".`);
         continue;
@@ -136,8 +152,21 @@ export async function run(opts: RunOptions = {}): Promise<void> {
       const code = await runChild(command.bin, command.args, root);
       process.removeListener("SIGINT", onSigint);
 
-      const ok = code === 0 && !stopped;
-      const note = stopped ? "stopped from the terminal" : ok ? "agent finished" : code === 127 ? `could not start ${command.bin}` : `agent exited with code ${code}`;
+      // An agent that exits cleanly without touching the board didn't do the plan.
+      const after = await taskStates(client, repo, plan).catch(() => null);
+      const before = new Map(plan.items.filter((i) => i.kind === "task").map((i) => [i.id, i.status]));
+      const moved = after ? [...after].filter(([id, st]) => before.get(id) !== st).length : null;
+      const done = after ? [...after.values()].filter((st) => st === "done").length : null;
+      const ok = code === 0 && !stopped && moved !== 0;
+      const note = stopped
+        ? "stopped from the terminal"
+        : code === 127
+          ? `could not start ${command.bin}`
+          : code !== 0
+            ? `agent exited with code ${code}`
+            : moved === 0
+              ? "the agent ended without ticking any task; check its output, usually a permission it couldn't get"
+              : `agent finished: ${done} of ${after!.size} tasks done`;
       await client.call("plan.run", { plan_id: plan.id, status: ok ? "finished" : "failed", note }).catch(() => {});
       await say(client, repo, `${ok ? "Finished" : "Stopped"} the plan "${plan.title}" (${note}).`);
       log(`${ok ? "✓" : "✗"} "${plan.title}": ${note}`);

@@ -28,6 +28,7 @@ Commands:
               --agent claude|codex   which agent (default: whoever proposed it, else what's installed)
               --cmd "<command>"      your own agent command ({prompt} is replaced)
               --only <name>          only plans proposed by this agent or person
+              --allow "<tool>"       also let Claude use this without asking, e.g. "Bash(npm test:*)" (repeatable)
               --dry-run              show what would run, start nothing
               --repo <name>      for watch, chat and board when the remote can't be detected
   help      Display this help guide
@@ -43,7 +44,7 @@ function flag(args: string[], name: string): string | undefined {
 function positional(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    if (["--repo", "--agent", "--cmd", "--only"].includes(args[i])) i++;
+    if (["--repo", "--agent", "--cmd", "--only", "--allow"].includes(args[i])) i++;
     else if (!args[i].startsWith("--")) out.push(args[i]);
   }
   return out;
@@ -78,7 +79,8 @@ async function main() {
     case "run": {
       const agent = flag(args, "--agent");
       if (agent && agent !== "claude" && agent !== "codex") throw new Error("--agent must be claude or codex (or use --cmd)");
-      await run({ repo: flag(args, "--repo"), agent: agent as "claude" | "codex" | undefined, cmd: flag(args, "--cmd"), only: flag(args, "--only"), once: args.includes("--once"), dryRun: args.includes("--dry-run") });
+      const allow = args.flatMap((a, i) => (a === "--allow" && args[i + 1] ? [args[i + 1]] : []));
+      await run({ repo: flag(args, "--repo"), agent: agent as "claude" | "codex" | undefined, cmd: flag(args, "--cmd"), only: flag(args, "--only"), allow, once: args.includes("--once"), dryRun: args.includes("--dry-run") });
       break;
     }
     case "help":
