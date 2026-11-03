@@ -31,7 +31,12 @@ test("the agent follows whoever proposed the plan, if installed", async () => {
 });
 
 test("commands for each agent, and --cmd with or without {prompt}", () => {
-  assert.deepEqual(commandFor("claude", undefined, "P")!.args, ["-p", "P", "--permission-mode", "acceptEdits"]);
+  const claude = commandFor("claude", undefined, "P")!.args;
+  assert.deepEqual(claude.slice(0, 4), ["-p", "P", "--permission-mode", "acceptEdits"]);
+  assert.equal(claude[4], "--allowedTools");
+  assert.match(claude[5], /^mcp__tandem /, "Tandem's MCP tools are pre-approved");
+  assert.match(claude[5], /Bash\(git commit:\*\)/);
+  assert.doesNotMatch(claude[5], /git push/, "nothing leaves the machine without the user's own rules");
   assert.deepEqual(commandFor("codex", undefined, "P")!.args, ["exec", "--full-auto", "P"]);
   assert.deepEqual(commandFor(null, 'gemini --yolo -p {prompt}', "P"), { bin: "gemini", args: ["--yolo", "-p", "P"], label: "gemini" });
   assert.deepEqual(commandFor(null, "my-agent --fast", "P")!.args, ["--fast", "P"]);

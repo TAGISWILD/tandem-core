@@ -4,7 +4,10 @@
  * it), starts a local agent on it in this clone, and reports back when the
  * agent exits. The agent ticks tasks itself over Tandem's MCP tools.
  *
- *   claude  ->  claude -p <prompt> --permission-mode acceptEdits
+ *   claude  ->  claude -p <prompt> --permission-mode acceptEdits, with Tandem's
+ *               MCP tools and local git add/commit pre-approved (headless
+ *               Claude can't ask, so anything else it needs must be allowed
+ *               in its own settings)
  *   codex   ->  codex exec --full-auto <prompt>
  *   --cmd   ->  your own command; {prompt} is replaced, else it's appended
  */
@@ -61,13 +64,22 @@ export function buildPrompt(repo: string, plan: ReadyPlan): string {
   ].join("\n");
 }
 
+/** What headless Claude may do without asking: report to Tandem and commit locally. */
+export const CLAUDE_ALLOWED = ["mcp__tandem", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git log:*)"];
+
 export function commandFor(agent: "claude" | "codex" | null, cmd: string | undefined, prompt: string): { bin: string; args: string[]; label: string } | null {
   if (cmd) {
     const parts = cmd.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map((p) => p.replace(/^["']|["']$/g, "")) ?? [];
     const withPrompt = parts.includes("{prompt}") ? parts.map((p) => (p === "{prompt}" ? prompt : p)) : [...parts, prompt];
     return { bin: withPrompt[0], args: withPrompt.slice(1), label: parts[0] };
   }
-  if (agent === "claude") return { bin: "claude", args: ["-p", prompt, "--permission-mode", "acceptEdits"], label: "Claude Code" };
+  if (agent === "claude") {
+    return {
+      bin: "claude",
+      args: ["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", CLAUDE_ALLOWED.join(" ")],
+      label: "Claude Code",
+    };
+  }
   if (agent === "codex") return { bin: "codex", args: ["exec", "--full-auto", prompt], label: "Codex" };
   return null;
 }
