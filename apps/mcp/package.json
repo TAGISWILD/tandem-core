@@ -5,10 +5,13 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@tandem/cinnabar-tokens": "workspace:*",
+    "@tandem/cinnabar-ui": "workspace:*",
     "pg": "8.23.1",
     "zod": "4.6.7"
   },

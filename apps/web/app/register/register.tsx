@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
+import { Button, Card, Input } from "@tandem/cinnabar-ui";
 import { postJson } from "../post-json";
 
 type Status = { kind: "idle" } | { kind: "working" } | { kind: "done"; workspace: string } | { kind: "error"; message: string };
@@ -33,38 +34,30 @@ export function Register({ initialInvite }: { initialInvite: string }) {
 
   if (status.kind === "done") {
     return (
-      <section className="card" role="status">
-        <h2 className="card-title">Passkey created</h2>
+      <Card title="Passkey created" role="status">
         <p className="muted">
           You are signed in to <span className="mono">{status.workspace}</span>. To use the CLI, run{" "}
           <span className="mono">tandem login</span>.
         </p>
-      </section>
+      </Card>
     );
   }
 
   return (
-    <form className="card form" onSubmit={submit} aria-labelledby="register-title">
-      <h2 id="register-title" className="card-title">
-        Create your passkey
-      </h2>
-      <p className="muted">Tandem uses passkeys only: Touch ID, Windows Hello, or a security key. There is no password.</p>
-      <label className="field">
-        <span>Invite code</span>
-        <input className="input mono" value={invite} onChange={(e) => setInvite(e.target.value)} required autoComplete="off" />
-      </label>
-      <label className="field">
-        <span>Your name</span>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} autoComplete="name" />
-      </label>
-      {status.kind === "error" ? (
-        <p className="notice notice-failed" role="alert">
-          {status.message}
-        </p>
-      ) : null}
-      <button className="button button-primary" type="submit" disabled={status.kind === "working"}>
-        {status.kind === "working" ? "Waiting for passkey…" : "Create passkey"}
-      </button>
-    </form>
+    <Card title="Create your passkey">
+      <form className="form" onSubmit={submit}>
+        <p className="muted">Tandem uses passkeys only: Touch ID, Windows Hello, or a security key. There is no password.</p>
+        <Input label="Invite code" mono value={invite} onChange={(e) => setInvite(e.target.value)} required autoComplete="off" />
+        <Input label="Your name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} autoComplete="name" />
+        {status.kind === "error" ? (
+          <p className="notice notice-failed" role="alert">
+            {status.message}
+          </p>
+        ) : null}
+        <Button type="submit" loading={status.kind === "working"}>
+          {status.kind === "working" ? "Waiting for passkey…" : "Create passkey"}
+        </Button>
+      </form>
+    </Card>
   );
 }

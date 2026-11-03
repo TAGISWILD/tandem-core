@@ -1,9 +1,21 @@
 {
   "name": "@tandem/cinnabar-tokens",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Cinnabar design tokens (PLAN.md §3). Phase 0 ships the published CSS variables; the DTCG source and generated registry land in Phase 6.",
+  "description": "Cinnabar design tokens (PLAN.md §3). tokens.json is the source of truth; tokens.css is generated.",
+  "type": "module",
   "exports": {
-    "./tokens.css": "./tokens.css"
+    ".": "./src/index.ts",
+    "./tokens.css": "./tokens.css",
+    "./tokens.json": "./tokens.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "5.9.3"
   }
 }

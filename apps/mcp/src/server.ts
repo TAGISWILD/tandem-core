@@ -1,46 +1,20 @@
 // MCP endpoint (PLAN.md §6.6), Streamable HTTP in stateless mode.
 // Every request carries a per-principal bearer token, verified against
-// api_token (./auth.ts). Tools receive the caller's identity via
+// api_token (./auth.ts). Tools (./tools.ts) receive the caller's identity via
 // extra.authInfo. The lease tools land in Phase 5.
 
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import { authenticate, identityOf } from "./auth.ts";
+import { authenticate } from "./auth.ts";
+import { buildServer } from "./tools.ts";
 
 if (!process.env.DATABASE_URL) {
   console.error("DATABASE_URL must be set (a login user in the tandem_app group)");
   process.exit(1);
 }
 const port = Number(process.env.PORT ?? 8090);
-
-function buildServer(): McpServer {
-  const server = new McpServer({ name: "tandem", version: "0.0.0" });
-  server.registerTool(
-    "tandem_ping",
-    { title: "Ping", description: "Health check; reports which principal and workspace the token resolves to." },
-    async (extra) => {
-      const who = identityOf(extra.authInfo);
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              service: "tandem-mcp",
-              principal_id: who?.principalId,
-              workspace_id: who?.workspaceId,
-              role: who?.role,
-              scopes: extra.authInfo?.scopes,
-            }),
-          },
-        ],
-      };
-    },
-  );
-  return server;
-}
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];

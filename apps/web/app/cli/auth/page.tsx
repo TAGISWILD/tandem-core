@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Card } from "@tandem/cinnabar-ui";
 import { parseCliParams } from "@/lib/cli-params";
 import { CliAuth } from "./cli-auth";
 
@@ -18,10 +19,9 @@ export default async function CliAuthPage({ searchParams }: { searchParams: Sear
       {parsed.ok ? (
         <CliAuth params={parsed.value} />
       ) : (
-        <section className="card" role="alert">
-          <h2 className="card-title">This sign-in link is invalid</h2>
+        <Card title="This sign-in link is invalid" role="alert">
           <p className="muted">{parsed.error}. Run <span className="mono">tandem login</span> again to get a fresh link.</p>
-        </section>
+        </Card>
       )}
     </main>
   );

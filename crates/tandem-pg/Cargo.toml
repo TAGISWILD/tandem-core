@@ -1,0 +1,16 @@
+[package]
+name = "tandem-pg"
+description = "Shared Postgres pool (rustls/ring TLS for Neon) for Tandem's Rust services"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+deadpool-postgres.workspace = true
+rustls.workspace = true
+tokio-postgres.workspace = true
+tokio-postgres-rustls.workspace = true
+webpki-roots.workspace = true

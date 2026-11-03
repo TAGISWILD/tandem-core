@@ -54,6 +54,12 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.6.7)
+      '@tandem/cinnabar-tokens':
+        specifier: workspace:*
+        version: link:../../packages/cinnabar-tokens
+      '@tandem/cinnabar-ui':
+        specifier: workspace:*
+        version: link:../../packages/cinnabar-ui
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -82,6 +88,9 @@ importers:
       '@tandem/cinnabar-tokens':
         specifier: workspace:*
         version: link:../../packages/cinnabar-tokens
+      '@tandem/cinnabar-ui':
+        specifier: workspace:*
+        version: link:../../packages/cinnabar-ui
       next:
         specifier: 16.4.2
         version: 16.4.2(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -111,7 +120,32 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  packages/cinnabar-tokens: {}
+  packages/cinnabar-tokens:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/cinnabar-ui:
+    devDependencies:
+      '@tandem/cinnabar-tokens':
+        specifier: workspace:*
+        version: link:../cinnabar-tokens
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
   packages/events:
     devDependencies:

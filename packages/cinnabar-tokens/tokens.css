@@ -1,27 +1,48 @@
 /*
- * Cinnabar tokens, verbatim from ethiccode.in/cinnabar (fetched 2026-11-03).
- * Semantic names are the public API (PLAN.md §3.2, D1). Hand-maintained until
- * Phase 6 generates this file from tokens.json; the compliance gate (§3.5)
- * treats this package as the only place literal colors may appear.
+ * GENERATED from tokens.json by `pnpm --filter @tandem/cinnabar-tokens build`. Do not edit.
+ * Cinnabar (ethiccode.in/cinnabar). The compliance gate treats this package as
+ * the only place literal colors may appear (PLAN.md §3.5).
  */
 :root {
   --color-accent: #f2542d;
   --color-accent-hover: #ff6a44;
+  --color-accent-text-light: #c93d1a;
   --color-bg: #0b0b0d;
   --color-surface: #16161a;
   --color-paper: #f7f7f5;
   --color-line: #232328;
   --color-text: #f7f7f5;
   --color-text-muted: #a1a1aa;
-
+  --color-text-faint: #8a8a93;
+  --color-placeholder: #8e8e97;
   --status-success: #22c55e;
   --status-pending: #eab308;
   --status-failed: #e11d48;
   --status-new: #f2542d;
-
-  --font-sans: "Parkinsans", system-ui, sans-serif;
+  --dataviz-series-1: #f2542d;
+  --dataviz-series-2: #d4d4d8;
+  --dataviz-series-3: #7c93c3;
+  --dataviz-series-4: #c9962e;
+  --dataviz-series-5: #8a8a93;
+  --dataviz-grid: #232328;
+  --font-sans: Parkinsans, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-
+  --text-display-size: 64px;
+  --text-display-weight: 700;
+  --text-h1-size: 48px;
+  --text-h1-weight: 700;
+  --text-h2-size: 36px;
+  --text-h2-weight: 600;
+  --text-h3-size: 24px;
+  --text-h3-weight: 600;
+  --text-body-lg-size: 18px;
+  --text-body-lg-weight: 400;
+  --text-body-size: 16px;
+  --text-body-weight: 400;
+  --text-small-size: 14px;
+  --text-small-weight: 400;
+  --text-mono-size: 13px;
+  --text-mono-weight: 400;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -30,15 +51,22 @@
   --space-8: 32px;
   --space-12: 48px;
   --space-16: 64px;
-
   --radius-xs: 6px;
   --radius-sm: 12px;
   --radius-md: 16px;
   --radius-lg: 20px;
   --radius-xl: 24px;
   --radius-pill: 999px;
-
   --dur-fast: 150ms;
   --dur-base: 200ms;
   --dur-panel: 300ms;
+  --dur-toast: 5s;
+  --dur-loader: 2400ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-linear: cubic-bezier(0, 0, 1, 1);
+  --size-touch: 44px;
+  --size-focus-ring: 3px;
+  --size-hairline: 1px;
 }

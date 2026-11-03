@@ -7,10 +7,11 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm -r --workspace-concurrency=1 --if-present test",
     "typecheck": "pnpm -r typecheck",
     "stack": "docker compose up --build -d",
     "stack:down": "docker compose down",
-    "smoke": "bash scripts/smoke.sh"
+    "smoke": "bash scripts/smoke.sh",
+    "tandem:bootstrap": "bash scripts/bootstrap.sh"
   }
 }

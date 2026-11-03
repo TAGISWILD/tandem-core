@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
+import { Badge, Button, Card } from "@tandem/cinnabar-ui";
 import { SCOPE_LABELS, type CliParams } from "@/lib/cli-params";
 import { postJson } from "../../post-json";
 
@@ -38,10 +39,7 @@ export function CliAuth({ params }: { params: CliParams }) {
   }
 
   return (
-    <section className="card" aria-labelledby="cli-auth-title">
-      <h2 id="cli-auth-title" className="card-title">
-        Sign in to the Tandem CLI
-      </h2>
+    <Card title="Sign in to the Tandem CLI">
       <p className="muted">
         {params.deviceLabel ? (
           <>
@@ -56,7 +54,7 @@ export function CliAuth({ params }: { params: CliParams }) {
         {params.scopes.map((s) => (
           <li key={s} className="scope">
             <span>{SCOPE_LABELS[s] ?? s}</span>
-            <span className="badge mono">{s}</span>
+            <Badge mono>{s}</Badge>
           </li>
         ))}
       </ul>
@@ -75,10 +73,10 @@ export function CliAuth({ params }: { params: CliParams }) {
           Signed in. Returning to your terminal…
         </p>
       ) : (
-        <button className="button button-primary" onClick={approve} disabled={status.kind === "working"}>
+        <Button onClick={approve} loading={status.kind === "working"}>
           {status.kind === "working" ? "Waiting for passkey…" : "Continue with passkey"}
-        </button>
+        </Button>
       )}
-    </section>
+    </Card>
   );
 }

@@ -1,6 +1,16 @@
 # Mandatory at genesis (PLAN.md §7): LF everywhere keeps Tree-sitter byte offsets stable.
 * text=auto eol=lf
 
+# Source merges go through Tandem's entity-level engine (PLAN.md §6). Tandem's
+# own git server configures the driver; elsewhere set it up with
+#   git config merge.tandem.driver 'tandem-merge %O %A %B %P'
+# Without that config, git falls back to its normal text merge.
+*.ts  merge=tandem
+*.tsx merge=tandem
+*.mts merge=tandem
+*.cts merge=tandem
+*.py  merge=tandem
+
 # Lockfiles are regenerated in the sandbox, never AST-merged (PLAN.md §6.8).
 pnpm-lock.yaml    merge=tandem-lockfile -diff linguist-generated
 package-lock.json merge=tandem-lockfile -diff linguist-generated

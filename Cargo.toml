@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/merge-engine", "services/git-http", "services/orchestrator"]
+members = ["crates/compliance", "crates/merge-engine", "crates/tandem-pg", "services/git-http", "services/orchestrator"]
 
 [workspace.package]
 version = "0.0.0"
@@ -24,8 +24,10 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "proces
 tokio-postgres = "0.7.18"
 tokio-postgres-rustls = "0.14.0"
 tokio-util = { version = "0.7", features = ["io"] }
+tandem-pg = { path = "crates/tandem-pg" }
 tracing = "0.1"
 tree-sitter = "0.27.1"
+tree-sitter-css = "0.25.0"
 tree-sitter-python = "0.25.0"
 tree-sitter-typescript = "0.23.2"
 webpki-roots = "1.0.10"

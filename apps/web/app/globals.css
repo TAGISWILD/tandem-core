@@ -35,12 +35,6 @@ body {
   margin: 0 0 var(--space-8);
 }
 
-.card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-lg);
-  padding: var(--space-6);
-}
 
 .routes {
   list-style: none;
@@ -60,17 +54,14 @@ body {
   font-family: var(--font-mono);
 }
 
-/* ── Auth pages (Cinnabar primitives: card, button, input, badge) ── */
+/* ── Auth page layout (components come from @tandem/cinnabar-ui) ── */
 .shell-narrow {
   max-width: 480px;
 }
 
-.card-title {
-  margin: 0 0 var(--space-3);
-}
 
 .small {
-  font-size: 14px;
+  font-size: var(--text-small-size);
 }
 
 .form {
@@ -78,56 +69,13 @@ body {
   gap: var(--space-4);
 }
 
-.field {
-  display: grid;
-  gap: var(--space-2);
-}
 
-.input {
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-line);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: inherit;
-  transition: box-shadow var(--dur-base);
-}
 
-.input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--color-accent);
-}
 
-.button {
-  min-height: 44px;
-  padding: 0 var(--space-6);
-  border: 0;
-  border-radius: var(--radius-pill);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur-fast);
-}
 
-.button:focus-visible {
-  outline: 3px solid var(--color-accent);
-  outline-offset: 2px;
-}
 
-.button:disabled {
-  cursor: progress;
-  opacity: 0.7;
-}
 
-.button-primary {
-  background: var(--color-accent);
-  color: var(--color-bg);
-}
 
-.button-primary:hover:not(:disabled) {
-  background: var(--color-accent-hover);
-}
 
 .scope-list {
   list-style: none;
@@ -144,13 +92,6 @@ body {
   gap: var(--space-3);
 }
 
-.badge {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  color: var(--color-text-muted);
-}
 
 .notice {
   margin: 0 0 var(--space-4);

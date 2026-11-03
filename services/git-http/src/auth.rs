@@ -6,12 +6,8 @@
 //! scoped to the token's workspace, so row-level security, not this code,
 //! decides what the caller can see.
 
-use std::sync::Arc;
-
-use anyhow::Context;
-use deadpool_postgres::{Config, Pool, Runtime};
 use sha2::{Digest, Sha256};
-use tokio_postgres_rustls::MakeRustlsConnect;
+use tandem_pg::Pool;
 
 #[derive(Clone, Debug)]
 pub struct Principal {
@@ -35,24 +31,11 @@ pub struct Db {
 }
 
 impl Db {
-    /// `DATABASE_URL` is a login user in the `tandem_app` group. TLS is
-    /// negotiated per the URL's `sslmode` (Neon requires it; local dev disables it).
+    /// `DATABASE_URL` is a login user in the `tandem_app` group.
     pub fn connect(url: &str) -> anyhow::Result<Self> {
-        let roots = rustls::RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.into(),
-        };
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let cfg = Config {
-            url: Some(url.to_string()),
-            ..Default::default()
-        };
-        let pool = cfg
-            .create_pool(Some(Runtime::Tokio1), MakeRustlsConnect::new(tls))
-            .context("creating Postgres pool")?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool: tandem_pg::pool(url)?,
+        })
     }
 
     pub async fn ping(&self) -> anyhow::Result<()> {
@@ -85,11 +68,7 @@ impl Db {
     pub async fn visible_repo(&self, p: &Principal, workspace: &str, repo: &str) -> anyhow::Result<Option<String>> {
         let mut client = self.pool.get().await?;
         let tx = client.transaction().await?;
-        tx.query(
-            "SELECT set_config('tandem.workspace_id', $1, true), set_config('tandem.principal_id', $2, true)",
-            &[&p.workspace_id, &p.principal_id],
-        )
-        .await?;
+        tandem_pg::set_context(&tx, &p.workspace_id, &p.principal_id).await?;
         let row = tx
             .query_opt(
                 "SELECT r.id::text FROM repo r JOIN workspace w ON w.id = r.workspace_id

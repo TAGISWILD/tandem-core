@@ -39,6 +39,8 @@ use tokio_util::io::{ReaderStream, StreamReader};
 use auth::{Db, Principal};
 
 const DEFAULT_HOOKS_DIR: &str = "/usr/local/share/tandem/hooks";
+const SERVER_ATTRIBUTES: &str =
+    "*.ts merge=tandem\n*.tsx merge=tandem\n*.mts merge=tandem\n*.cts merge=tandem\n*.py merge=tandem\n";
 
 struct AppState {
     repo_root: PathBuf,
@@ -273,6 +275,11 @@ async fn run_http_backend(
 /// Creates the bare repo on disk. Registering it in the `repo` table is a
 /// separate, database-side step (see README). Hooks come from the image's
 /// shared hooks dir, so updating the image updates every repo's policy.
+///
+/// Every repo gets `tandem-merge` as its `tandem` merge driver (PLAN.md §6),
+/// so any server-side merge of paths with `merge=tandem` in .gitattributes
+/// (orchestrator integrations, upstream sync) goes through the semantic
+/// engine. `%P` passes the path, which picks the grammar.
 async fn init_repo(repo_root: &Path, spec: &str) -> anyhow::Result<()> {
     let (workspace, repo) = spec.split_once('/').context("expected <workspace>/<repo>")?;
     if !valid_slug(workspace) || !valid_slug(repo) {
@@ -294,9 +301,14 @@ async fn init_repo(repo_root: &Path, spec: &str) -> anyhow::Result<()> {
         ("http.receivepack", "true"),
         ("receive.fsckObjects", "true"),
         ("core.hooksPath", hooks.as_str()),
+        ("merge.tandem.name", "Tandem entity-level semantic merge"),
+        ("merge.tandem.driver", "tandem-merge %O %A %B %P"),
     ] {
         run_git(Command::new("git").arg("-C").arg(&dir).args(["config", key, value])).await?;
     }
+    // A bare repo has no work tree, so server-side merges read attributes
+    // from info/attributes rather than the tree's .gitattributes.
+    tokio::fs::write(dir.join("info/attributes"), SERVER_ATTRIBUTES).await?;
 
     println!("initialized {}", dir.display());
     Ok(())

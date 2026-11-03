@@ -159,6 +159,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cinnabar-compliance"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tandem-pg",
+ "tokio",
+ "tree-sitter",
+ "tree-sitter-css",
+ "tree-sitter-typescript",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -414,17 +428,13 @@ dependencies = [
  "anyhow",
  "axum",
  "base64",
- "deadpool-postgres",
  "futures-util",
- "rustls",
  "sha2",
+ "tandem-pg",
  "tokio",
- "tokio-postgres",
- "tokio-postgres-rustls",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
- "webpki-roots",
 ]
 
 [[package]]
@@ -695,6 +705,9 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64",
+ "sha2",
+ "tandem-pg",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1123,6 +1136,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bf256ce5efdfa370213c1dabab5935a12e49f2c58d15e9eac2870d3b4f27263"
 
 [[package]]
+name = "tandem-pg"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "deadpool-postgres",
+ "rustls",
+ "tokio-postgres",
+ "tokio-postgres-rustls",
+ "webpki-roots",
+]
+
+[[package]]
 name = "thread_local"
 version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1349,6 +1374,16 @@ dependencies = [
  "regex",
  "serde_json",
  "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-css"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5cbc5e18f29a2c6d6435891f42569525cf95435a3e01c2f1947abcde178686f"
+dependencies = [
+ "cc",
  "tree-sitter-language",
 ]
 

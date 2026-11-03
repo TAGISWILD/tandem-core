@@ -1,6 +1,6 @@
 # Tandem — System Design, DevOps & AST/UI Implementation Plan
 
-Status: **Rev. 3.** Phases 0–1 done. Phase 2 (data plane, WebAuthn, AST core) is built on branch `phase-2`; see "Phase 2 status" below.
+Status: **Rev. 3.** Phases 0–2 done. Phase 3 (genesis) and Phase 6 (Cinnabar registry + compliance gate) are built on branch `phase-3-6`; see their status notes below.
 Rev. 2 changes: GitLab support and customer-repo sync (D7, §8.0), Firecracker/gVisor tiers (D6, §4.5), and `sand`/`rausch` adopted as public token names (D1, §3.2).
 Rev. 3 changes:
 - D1–D7 finalized.
@@ -151,6 +151,20 @@ Phase 2 also delivers the auth from §5.1:
 ### Phase 3 — Self-tracking bootstrap (week 3)
 See §7. From here on, every Tandem change is recorded in Tandem's own event store.
 
+**Status (2026-11-03): built.** `pnpm tandem:bootstrap` runs `orchestrator genesis`, then creates the repo on disk, then seeds it. Re-runs are safe.
+- **Genesis** (the `tandem_genesis()` function) creates, in one transaction:
+  - the `tandem` workspace
+  - the human owner, plus `claude` and `antigravity` as agents
+  - the `tandem-core` repo row
+  - an owner invite bound to the pre-seeded owner, so a passkey claims that identity rather than creating a new one
+  - `system.genesis`, version 1 of the workspace stream, whose hash is the chain root (`db/tests/genesis.sql` recomputes it)
+- **Tokens:** agent and owner tokens are minted and written to `.env.genesis` (mode 600, git-ignored). Only their hashes are stored.
+- **The bare repo** `tandem-core.git` gets the shared policy hooks, `merge.tandem.driver = tandem-merge %O %A %B %P`, and `info/attributes` mapping `*.ts`/`*.tsx`/`*.py` to it.
+  - `%P` (the path) is needed because it picks the grammar.
+  - A bare repo has no work tree, and Debian's git 2.39 predates `attr.tree`, so server-side merges read attributes from `info/attributes`.
+- **Verified end to end:** `claude` and `antigravity` pushed concurrent appends to the same file on their own staging refs. `git merge-tree` on Tandem's server merged them cleanly through `tandem-merge`, while stock git conflicts on the same refs.
+- **Staging:** on Neon, run `orchestrator genesis` with `TANDEM_ADMIN_DATABASE_URL` set to the direct owner endpoint, then `entrypoint init-repo tandem/tandem-core` on the git node.
+
 ### Phase 4 — AST merge engine (weeks 3–6)
 See §6. Work order:
 1. TypeScript entity extraction
@@ -170,8 +184,32 @@ Tools in §6.6. Built together with Antigravity's CNP loop: winning an auction i
 ### Phase 6 — Cinnabar token layer & component registry (weeks 4–6, parallel)
 See §3.
 
+**Status (2026-11-03): built.**
+- **`packages/cinnabar-tokens`:** `tokens.json` is the source of truth. `tokens.css` is generated from it, and a test fails if the two drift.
+  - OKLCH is computed from the published hex (Sindoor = `oklch(0.656 0.201 34.8)`).
+  - WCAG AA is asserted for every text pairing.
+  - Easing curves are labelled `proposed`, because the published page gives durations only.
+  - `sand`/`rausch` stay internal.
+- **`packages/cinnabar-ui`:** the 9 primitives as React components, styled with tokens only.
+  - `registry.json` holds AST blueprints extracted with the TypeScript compiler API: props with types, defaults and docs; the JSX tree; class names; the tokens each CSS section uses; full source.
+  - The web app's pages now use these components.
+- **MCP:** `tandem_get_design_tokens` (optional `group`) and `tandem_get_component` (omit `name` to list all 9). Tested over an in-memory MCP transport.
+
 ### Phase 7 — Compliance gates (week 6)
 See §3.5. Runs in the E2B sandbox as a required check before a branch can be promoted.
+
+**Status (2026-11-03): the checker is built; wiring it into the merge queue is still to do.**
+- **`crates/compliance`** (`tandem-compliance`) parses TSX/TS and CSS with Tree-sitter. Rules:
+  - `raw-color`: hex, `rgb()`/`hsl()`/`oklch()` and friends; named colors in CSS
+  - `font-family`
+  - `tailwind-arbitrary`
+  - `inline-style`
+  - `off-scale`: an error off the scale, a warning for on-scale literals
+  - `raw-element`: in `apps/` only
+- **Escape hatch:** `cinnabar-allow: <rule> <reason>`. The reason is mandatory, and waived findings are still reported.
+- **Events:** `--emit-events` appends every finding as `compliance.violation` on `repo:<id>/compliance`, through `tandem_append_event` under RLS. Verified: 11 events from a rogue fixture.
+- **Dogfood:** the web app and the component library pass their own gate, as a cargo test.
+- **Next:** the orchestrator runs it on candidate diffs before promotion (§6.9 gate set).
 
 ### Phase 8 — Upstream sync (weeks 6–8)
 See §8. GitHub ships first, then GitLab (cloud, then self-managed).

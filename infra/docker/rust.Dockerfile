@@ -9,9 +9,9 @@ COPY crates crates
 COPY services services
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p git-http -p orchestrator \
+    cargo build --release --locked -p git-http -p orchestrator -p merge-engine \
  && mkdir -p /out \
- && cp target/release/git-http target/release/orchestrator /out/
+ && cp target/release/git-http target/release/orchestrator target/release/tandem-merge /out/
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
@@ -25,7 +25,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data/repos \
  && chown tandem:tandem /data/repos
-COPY --from=build /out/git-http /usr/local/bin/git-http
+COPY --from=build /out/git-http /out/tandem-merge /usr/local/bin/
 # Shared hooks: every repo points core.hooksPath here, so policy ships with the image.
 COPY services/git-http/hooks/ /usr/local/share/tandem/hooks/
 COPY infra/docker/git-http-entrypoint.sh /usr/local/bin/entrypoint

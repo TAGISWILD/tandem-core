@@ -1,0 +1,346 @@
+/*
+ * Cinnabar primitives (PLAN.md §3.4). Tokens only: no literal colors, sizes
+ * off the scale or font families, so this file passes the same compliance
+ * gate as app code. `@component <name>` markers split it per component for
+ * the MCP registry.
+ */
+
+/* @component button */
+.cn-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-6);
+  border: var(--size-hairline) solid transparent;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-weight: var(--text-body-weight);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.cn-button:focus-visible {
+  outline: var(--size-focus-ring) solid var(--color-accent);
+  outline-offset: var(--space-1);
+}
+.cn-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.cn-button[aria-busy="true"] {
+  cursor: progress;
+}
+.cn-button--primary {
+  background: var(--color-accent);
+  color: var(--color-bg);
+}
+.cn-button--primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+.cn-button--secondary {
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-text);
+}
+.cn-button--secondary:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+.cn-button--ghost {
+  background: transparent;
+  color: var(--color-text);
+}
+.cn-button--ghost:hover:not(:disabled) {
+  background: var(--color-surface);
+}
+.cn-button--danger {
+  background: transparent;
+  border-color: var(--status-failed);
+  color: var(--color-text);
+}
+.cn-button--sm {
+  padding: 0 var(--space-4);
+  font-size: var(--text-small-size);
+}
+.cn-button--lg {
+  padding: 0 var(--space-8);
+  font-size: var(--text-body-lg-size);
+}
+.cn-button__icon {
+  display: inline-flex;
+}
+
+/* @component card */
+.cn-card {
+  background: var(--color-surface);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  transition: border-color var(--dur-panel) var(--ease-standard);
+}
+.cn-card--interactive:hover,
+.cn-card--interactive:focus-within {
+  border-color: var(--color-accent);
+}
+.cn-card__title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-h3-size);
+  font-weight: var(--text-h3-weight);
+}
+
+/* @component search-pill */
+.cn-search-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-4);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  transition: box-shadow var(--dur-base) var(--ease-standard);
+}
+.cn-search-pill:focus-within {
+  box-shadow: 0 0 0 var(--size-focus-ring) var(--color-accent);
+}
+.cn-search-pill__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  outline: none;
+}
+.cn-search-pill__input::placeholder {
+  color: var(--color-placeholder);
+}
+.cn-search-pill__shortcut {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+  color: var(--color-text-muted);
+}
+
+/* @component chip */
+.cn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  font-size: var(--text-small-size);
+}
+.cn-chip--selected {
+  border-color: var(--color-accent);
+}
+.cn-chip__label,
+.cn-chip__toggle {
+  padding: var(--space-1) var(--space-3);
+}
+.cn-chip__toggle,
+.cn-chip__remove {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-pill);
+}
+.cn-chip__toggle:focus-visible,
+.cn-chip__remove:focus-visible {
+  outline: var(--size-focus-ring) solid var(--color-accent);
+}
+.cn-chip__remove {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+}
+
+/* @component badge */
+.cn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-small-size);
+  color: var(--color-text-muted);
+}
+.cn-badge--mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+}
+.cn-badge__dot {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+.cn-badge--success .cn-badge__dot {
+  background: var(--status-success);
+}
+.cn-badge--pending .cn-badge__dot {
+  background: var(--status-pending);
+}
+.cn-badge--failed .cn-badge__dot {
+  background: var(--status-failed);
+}
+.cn-badge--new .cn-badge__dot {
+  background: var(--status-new);
+}
+
+/* @component input */
+.cn-field {
+  display: grid;
+  gap: var(--space-2);
+}
+.cn-field__label {
+  font-size: var(--text-small-size);
+  color: var(--color-text-muted);
+}
+.cn-field__note {
+  font-size: var(--text-small-size);
+  color: var(--color-text-muted);
+}
+.cn-field__note--error {
+  color: var(--color-text);
+}
+.cn-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-4);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  transition: box-shadow var(--dur-base) var(--ease-standard);
+}
+.cn-input:focus-within {
+  box-shadow: 0 0 0 var(--size-focus-ring) var(--color-accent);
+}
+.cn-input--invalid {
+  border-color: var(--status-failed);
+}
+.cn-input__control {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  outline: none;
+}
+.cn-input__control--mono {
+  font-family: var(--font-mono);
+}
+.cn-input__control::placeholder {
+  color: var(--color-placeholder);
+}
+.cn-input__affix {
+  color: var(--color-text-muted);
+}
+
+/* @component avatar */
+.cn-avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  background: var(--color-surface);
+  border: var(--size-hairline) solid var(--color-line);
+  color: var(--color-text);
+  font-size: var(--text-small-size);
+  font-weight: var(--text-h3-weight);
+}
+.cn-avatar--person,
+.cn-avatar--person .cn-avatar__img {
+  border-radius: var(--radius-pill);
+}
+.cn-avatar--org,
+.cn-avatar--org .cn-avatar__img {
+  border-radius: var(--radius-xs);
+}
+.cn-avatar--sm {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+.cn-avatar--lg {
+  width: var(--space-12);
+  height: var(--space-12);
+  font-size: var(--text-body-size);
+}
+.cn-avatar__initials {
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.cn-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cn-avatar__presence {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  border: var(--size-hairline) solid var(--color-bg);
+}
+.cn-avatar__presence--online {
+  background: var(--status-success);
+}
+.cn-avatar__presence--offline {
+  background: var(--color-text-faint);
+}
+
+/* @component select */
+.cn-select {
+  display: flex;
+  min-height: var(--size-touch);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  transition: box-shadow var(--dur-base) var(--ease-standard);
+}
+.cn-select:focus-within {
+  box-shadow: 0 0 0 var(--size-focus-ring) var(--color-accent);
+}
+.cn-select__control {
+  flex: 1;
+  padding: 0 var(--space-4);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  outline: none;
+}
+
+/* @component empty-state */
+.cn-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-12) var(--space-6);
+  text-align: center;
+}
+.cn-empty__icon {
+  color: var(--color-accent);
+}
+.cn-empty__title {
+  margin: 0;
+  font-size: var(--text-h3-size);
+  font-weight: var(--text-h3-weight);
+}
+.cn-empty__body {
+  margin: 0;
+  max-width: 40ch;
+  color: var(--color-text-muted);
+}
+.cn-empty__action {
+  margin-top: var(--space-2);
+}

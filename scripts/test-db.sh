@@ -21,5 +21,7 @@ for _ in $(seq "$n"); do scripts/dbmate.sh rollback >/dev/null; done
 scripts/dbmate.sh up >/dev/null
 echo "migrations: up/down/up ok ($n files)"
 
-docker exec -i "$PG" psql -U owner -d tandem -X -q < db/tests/phase2.sql 2>&1 | sed 's/^psql:<stdin>:[0-9]*: //; s/^NOTICE:  /  /'
+# One session, so genesis.sql can reuse phase2.sql's helpers and roles.
+cat db/tests/phase2.sql db/tests/genesis.sql | docker exec -i "$PG" psql -U owner -d tandem -X -q 2>&1 \
+  | sed 's/^psql:<stdin>:[0-9]*: //; s/^NOTICE:  /  /'
 bash db/tests/lease_race.sh
