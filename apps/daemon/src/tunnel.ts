@@ -81,12 +81,35 @@ export class DaemonTunnel extends EventEmitter {
         console.log(`[DaemonTunnel] Connected to gateway: ${this.gatewayUrl}`);
         this.reconnectAttempts = 0;
         this.startHeartbeat();
+        this.subscribe(["auction:*", "task:*"]);
         this.emit("connected");
       });
 
       this.ws.on("message", (raw: string | Buffer) => {
         try {
-          const frame = JSON.parse(raw.toString()) as ServerFrame;
+          const frame = JSON.parse(raw.toString());
+
+          // Route typed auction frames
+          if (frame.type === "auction.cfp" || frame.type === "CNP_CFP") {
+            this.emit("auction_cfp", frame);
+          } else if (frame.type === "auction.award" || frame.type === "CNP_AWARD") {
+            this.emit("auction_award", frame);
+          } else if (frame.type === "auction.rejection" || frame.type === "CNP_REJECTION") {
+            this.emit("auction_rejection", frame);
+          }
+
+          // Also inspect wrapped ServerFrame events
+          if (frame.op === "EVENT" && frame.payload) {
+            const inner = frame.payload;
+            if (inner.type === "auction.cfp" || inner.type === "CNP_CFP") {
+              this.emit("auction_cfp", inner);
+            } else if (inner.type === "auction.award" || inner.type === "CNP_AWARD") {
+              this.emit("auction_award", inner);
+            } else if (inner.type === "auction.rejection" || inner.type === "CNP_REJECTION") {
+              this.emit("auction_rejection", inner);
+            }
+          }
+
           this.emit("frame", frame);
         } catch {
           // Ignore unparseable frames
@@ -151,6 +174,14 @@ export class DaemonTunnel extends EventEmitter {
     this.reconnectTimer = setTimeout(() => {
       this.connect();
     }, delay);
+  }
+
+  subscribe(topics: string[]): void {
+    this.send({
+      op: "SUBSCRIBE",
+      trace_id: `sub_${Date.now()}`,
+      payload: { topics },
+    });
   }
 
   send(data: unknown): void {

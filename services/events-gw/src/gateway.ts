@@ -13,8 +13,13 @@ import {
   type ServerFrame,
   type EventEnvelope,
   type NodeTelemetryPayload,
+  type AuctionCFPFrame,
+  type AuctionBidFrame,
+  type AuctionAwardFrame,
+  type AuctionRejectionFrame,
   WS_SUBPROTOCOL,
 } from "@tandem/events";
+import { CnpArbiter, type AuctionResult, type TaskAuctionRequest } from "@tandem/arbiter";
 import { matchesAnyTopic } from "./topic-matcher.ts";
 import { TelemetryStore } from "./telemetry-store.ts";
 import { OutboxConsumer } from "./outbox-consumer.ts";
@@ -39,6 +44,7 @@ interface ConnectedClient {
 }
 
 export class EventsGateway extends EventEmitter {
+  public readonly arbiter: CnpArbiter;
   private readonly outbox: OutboxConsumer;
   private readonly telemetryStore: TelemetryStore;
   private readonly wss: WebSocketServer;
@@ -52,20 +58,47 @@ export class EventsGateway extends EventEmitter {
   constructor(
     outbox: OutboxConsumer,
     telemetryStore: TelemetryStore,
-    config: GatewayConfig
+    config: GatewayConfig,
+    arbiter?: CnpArbiter
   ) {
     super();
     this.outbox = outbox;
     this.telemetryStore = telemetryStore;
+    this.arbiter = arbiter ?? new CnpArbiter({ defaultAuctionWindowMs: 150 });
     this.tokenDigest = createHash("sha256").update(config.bootstrapToken).digest();
     this.maxBufferSize = config.maxBufferSize ?? 512;
     this.maxBufferBytes = config.maxBufferBytes ?? 2 * 1024 * 1024; // 2MB
 
     this.wss = new WebSocketServer({ noServer: true });
 
+    // Wire CNP Arbiter broadcasts to WebSocket bus
+    this.arbiter.on("auction_cfp", (cfp: AuctionCFPFrame) => {
+      this.broadcastAuctionFrame(cfp, "auction:cfp");
+    });
+    this.arbiter.on("auction_award", (award: AuctionAwardFrame) => {
+      this.broadcastAuctionFrame(award, "auction:award");
+    });
+    this.arbiter.on("auction_rejection", (rej: AuctionRejectionFrame) => {
+      this.broadcastAuctionFrame(rej, "auction:rejection");
+    });
+
     // Listen to events from outbox consumer
     this.outbox.on("event", (envelope: EventEnvelope) => {
       this.broadcastEvent(envelope);
+
+      // Trigger automatic auction on task.created
+      if (envelope.type === "task.created") {
+        const payload = envelope.payload as any;
+        this.triggerTaskAuction({
+          task_id: payload.task_id,
+          repo_id: payload.repo_id,
+          workspace_id: envelope.workspace_id,
+          base_commit: payload.base_commit ?? "HEAD",
+          requirements: payload.requirements,
+        }).catch((err) => {
+          console.error("[EventsGateway] Failed to run auction for task.created:", err);
+        });
+      }
     });
 
     this.setupWss();
@@ -108,6 +141,27 @@ export class EventsGateway extends EventEmitter {
 
           if (frame.op === "TELEMETRY" && frame.payload) {
             await this.telemetryStore.recordTelemetry(frame.payload as NodeTelemetryPayload);
+            return;
+          }
+
+          // CNP Bids from connected edge daemons
+          if (frame.type === "auction.bid" || frame.type === "CNP_PROPOSAL") {
+            this.arbiter.submitBid(frame as AuctionBidFrame);
+            return;
+          }
+
+          // Swarm Task Claimed notifications
+          if (frame.type === "task.claimed") {
+            this.emit("task_claimed", frame.payload);
+            this.broadcastAuctionFrame(frame, "task:claimed");
+            return;
+          }
+
+          // Direct Task Auction triggers
+          if (frame.type === "task.created") {
+            this.triggerTaskAuction(frame.payload).catch((err) => {
+              console.error("[EventsGateway] Task auction failed:", err);
+            });
             return;
           }
 
@@ -238,6 +292,58 @@ export class EventsGateway extends EventEmitter {
         this.sendFrame(client, frame);
       }
     }
+  }
+
+  /**
+   * Broadcasts auction protocol frames (CFP, Award, Rejection) to connected daemons
+   */
+  broadcastAuctionFrame(payload: unknown, topic: string): void {
+    const frame: ServerFrame = {
+      op: "EVENT",
+      global_seq: 0,
+      topic,
+      payload: payload as any,
+      timestamp: Date.now(),
+    };
+
+    const directMsg = JSON.stringify(payload);
+    for (const client of this.clients.values()) {
+      if (
+        client.topics.size === 0 ||
+        matchesAnyTopic(client.topics, topic) ||
+        matchesAnyTopic(client.topics, "auction:*") ||
+        matchesAnyTopic(client.topics, "*")
+      ) {
+        if (client.ws.readyState === WebSocket.OPEN) {
+          // Direct raw frame delivery for maximum speed (sub-100ms)
+          client.ws.send(directMsg);
+        }
+        this.sendFrame(client, frame);
+      }
+    }
+  }
+
+  /**
+   * Triggers a Contract Net Protocol task auction across connected daemons
+   */
+  async triggerTaskAuction(
+    payload: {
+      task_id: string;
+      repo_id: string;
+      workspace_id?: string;
+      base_commit?: string;
+      requirements?: any;
+    },
+    options?: { auctionWindowMs?: number }
+  ): Promise<AuctionResult> {
+    return await this.arbiter.runAuction({
+      taskId: payload.task_id,
+      repoId: payload.repo_id,
+      workspaceId: payload.workspace_id ?? "00000000-0000-0000-0000-000000000000",
+      baseCommit: payload.base_commit ?? "HEAD",
+      auctionWindowMs: options?.auctionWindowMs,
+      requirements: payload.requirements,
+    });
   }
 
   /**

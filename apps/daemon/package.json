@@ -4,6 +4,14 @@
   "private": true,
   "description": "Tandem Distributed Client Daemon: Hardware Telemetry, Outbound WSS Tunnel, Local MCP Bridge, and Worktree Manager (PLAN.md §9)",
   "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
   "bin": {
     "tandem-daemon": "./dist/bin/daemon.js"
   },
@@ -14,6 +22,7 @@
     "test": "node --test --experimental-strip-types src/__tests__/daemon.test.ts"
   },
   "dependencies": {
+    "@tandem/arbiter": "workspace:*",
     "@tandem/cli": "workspace:*",
     "@tandem/events": "workspace:*",
     "@tandem/worktree": "workspace:*",
