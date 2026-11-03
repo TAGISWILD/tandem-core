@@ -198,5 +198,6 @@ test("gateway handles authentication, subscriptions, and event broadcasting", as
   await gateway.close();
   await outbox.stop();
   await telemetry.close();
+  server.closeAllConnections?.();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });

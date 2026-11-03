@@ -215,6 +215,7 @@ export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promis
     const cleanup = () => {
       clearTimeout(timer);
       if (server) {
+        server.closeAllConnections?.();
         server.close();
       }
     };

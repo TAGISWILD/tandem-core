@@ -71,6 +71,10 @@ test("daemon tunnel connects to gateway and streams node.telemetry frames", asyn
   assert.equal(receivedFrame.payload.node_id, "node_tunnel_test_42");
 
   await tunnel.stop();
+  for (const client of wss.clients) {
+    client.terminate();
+  }
   await new Promise<void>((resolve) => wss.close(() => resolve()));
+  server.closeAllConnections?.();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
