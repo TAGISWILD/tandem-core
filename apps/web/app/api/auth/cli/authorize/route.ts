@@ -33,7 +33,7 @@ export const POST = handler(async (req) => {
 
   const code = newSecret("tdm_code");
   const workspace = await tx(async (c) => {
-    const { principalId, credentialId } = await verifyAssertion(c, body.response);
+    const { principalId, credentialId } = await verifyAssertion(c, body.response, req);
     const ws = await resolveWorkspace(c, principalId, p.workspace).catch(() => {
       throw new HttpError(403, "no_workspace", "you are not a member of that workspace");
     });
