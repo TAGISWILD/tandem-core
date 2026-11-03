@@ -57,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
 
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
+        Some("enqueue") => return enqueue().await,
         Some("init-repo") => {
             let spec = args.next().context("usage: git-http init-repo <workspace>/<repo>")?;
             return init_repo(&repo_root, &spec).await;
@@ -215,6 +216,8 @@ async fn run_http_backend(
         .env("TANDEM_TOKEN_ID", &principal.token_id)
         .env("TANDEM_TOKEN_KIND", &principal.kind)
         .env("TANDEM_REPO_ID", repo_id)
+        // The post-receive hook enqueues agent pushes for the merge queue.
+        .env("DATABASE_URL", env::var("DATABASE_URL").unwrap_or_default())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
@@ -311,6 +314,52 @@ async fn init_repo(repo_root: &Path, spec: &str) -> anyhow::Result<()> {
     tokio::fs::write(dir.join("info/attributes"), SERVER_ATTRIBUTES).await?;
 
     println!("initialized {}", dir.display());
+    Ok(())
+}
+
+/// `git-http enqueue`: run by the post-receive hook with `<old> <new> <ref>`
+/// lines on stdin and the pusher's context in TANDEM_* (set by
+/// run_http_backend). Every ref update is recorded; agent staging refs are
+/// queued for the merge queue. Output is relayed to the pushing client.
+/// A failure here never undoes the push (post-receive can't), so it reports
+/// and exits 0.
+async fn enqueue() -> anyhow::Result<()> {
+    use std::io::Read;
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input)?; // a few short lines from git
+    let var = |k: &str| env::var(k).with_context(|| format!("{k} not set"));
+    let result: anyhow::Result<()> = async {
+        let (ws, principal, repo) = (
+            var("TANDEM_WORKSPACE_ID")?,
+            var("TANDEM_PRINCIPAL_ID")?,
+            var("TANDEM_REPO_ID")?,
+        );
+        let pool = tandem_pg::pool(&var("DATABASE_URL")?)?;
+        let mut client = pool.get().await?;
+        let tx = client.transaction().await?;
+        tandem_pg::set_context(&tx, &ws, &principal).await?;
+        for line in input.lines() {
+            let mut parts = line.split_whitespace();
+            let (Some(old), Some(new), Some(r)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            let row = tx
+                .query_one(
+                    "SELECT tandem_merge_enqueue($1::text::uuid, $2, $3, $4)",
+                    &[&repo, &r, &old, &new],
+                )
+                .await?;
+            if let Some(id) = row.get::<_, Option<i64>>(0) {
+                println!("tandem: {r} queued for merge into main (merge request #{id})");
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(err) = result {
+        println!("tandem: push accepted, but it could not be queued for merge: {err:#}");
+    }
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 # Tandem — System Design, DevOps & AST/UI Implementation Plan
 
-Status: **Rev. 3.** Phases 0–2 done. Phase 3 (genesis) and Phase 6 (Cinnabar registry + compliance gate) are built on branch `phase-3-6`; see their status notes below.
+Status: **Rev. 3.** Phases 0–3 and 6 are done (on `main`). The Phase 7 merge-queue verification gate is built on branch `phase-7`; see its status note below.
 Rev. 2 changes: GitLab support and customer-repo sync (D7, §8.0), Firecracker/gVisor tiers (D6, §4.5), and `sand`/`rausch` adopted as public token names (D1, §3.2).
 Rev. 3 changes:
 - D1–D7 finalized.
@@ -198,7 +198,26 @@ See §3.
 ### Phase 7 — Compliance gates (week 6)
 See §3.5. Runs in the E2B sandbox as a required check before a branch can be promoted.
 
-**Status (2026-11-03): the checker is built; wiring it into the merge queue is still to do.**
+**Status (2026-11-03): built, and wired into the sequential merge queue.**
+
+*Merge queue:*
+- **Enqueue:** git-http's shared `post-receive` hook runs `git-http enqueue`.
+  - It calls `tandem_merge_enqueue()` as the pushing principal, under RLS.
+  - Every push emits `git.ref.updated`. A push to `refs/tandem/agents/*` also queues a `merge_request` and emits `merge.queued`, replacing anything still queued for that ref.
+  - The pusher sees `queued for merge into main (merge request #N)` in its `git push` output.
+- **Worker:** `services/orchestrator` (`queue.rs`, role `tandem_worker`) claims one job at a time per repo, in FIFO order. A partial unique index enforces this across workers. For each job:
+  1. **Compliance** on the candidate's changed TSX/TS/CSS files, linked in-process. On failure it emits `compliance.violation` per finding, naming the pushing agent, then `merge.rejected`.
+  2. **3-way merge.** It fast-forwards when possible. Otherwise `git merge-tree` runs in the bare repo, so `merge=tandem` paths go through `tandem-merge`. On conflict, the engine re-runs per path and `merge.conflict` carries the entity keys.
+  3. **Verification of the merged commit**, which is exactly what would land, rather than the candidate alone. The genesis `.gitattributes` rule is checked first. `sandbox.rs` streams `git archive` into a container with no network, a read-only root, all capabilities dropped and CPU/memory/pid/time limits, then runs `.tandem/verify.sh` or `tsc --noEmit -p .`. Emits `verification.started` and then `verification.passed` or `verification.failed`, with the output tail.
+  4. **Advance:** a `git update-ref` compare-and-swap, then `merge.completed`. If the target moved, the job is requeued (max 3 attempts). Stale `running` jobs are recovered when the worker starts.
+- **Tests:** `db/tests/merge_queue.sql` covers queue semantics (14 assertions). `scripts/merge-queue-e2e.sh` covers four scenarios on the live stack:
+  - concurrent appends AST-merged (stock git conflicts on the same pair)
+  - rogue CSS rejected, with violations addressed to the agent
+  - a type error rejected, with TS2322 in the event
+  - a true conflict on `function:one`
+- **Local-dev caveat:** the worker reaches Docker through the host socket, which is root-equivalent on that host. Production swaps the Firecracker/E2B tier in behind the same `Sandbox` interface.
+
+*The checker:*
 - **`crates/compliance`** (`tandem-compliance`) parses TSX/TS and CSS with Tree-sitter. Rules:
   - `raw-color`: hex, `rgb()`/`hsl()`/`oklch()` and friends; named colors in CSS
   - `font-family`

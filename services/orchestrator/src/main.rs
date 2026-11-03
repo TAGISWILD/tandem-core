@@ -1,8 +1,11 @@
-//! Orchestrator (PLAN.md §1). As a service it currently exposes only its
-//! health endpoint; the merge queue, lease reaper and outbox relay come next.
+//! Orchestrator (PLAN.md §1). As a service: the health endpoint plus the
+//! sequential merge-queue worker (queue.rs, Phase 7) when DATABASE_URL is set.
 //! `orchestrator genesis` provisions the self-tracking workspace (PLAN.md §7).
 
 mod genesis;
+mod git;
+mod queue;
+mod sandbox;
 
 use std::{env, net::SocketAddr};
 
@@ -20,6 +23,18 @@ async fn main() -> anyhow::Result<()> {
         Some("genesis") => return genesis::run(args).await,
         Some(other) => anyhow::bail!("unknown command: {other} (commands: genesis)"),
         None => {}
+    }
+
+    match env::var("DATABASE_URL") {
+        Ok(url) if env::var("TANDEM_MERGE_QUEUE").as_deref() != Ok("off") => {
+            let cfg = queue::Config::from_env(url)?;
+            tokio::spawn(async move {
+                if let Err(err) = queue::run(cfg).await {
+                    tracing::error!(error = %format!("{err:#}"), "merge queue worker stopped");
+                }
+            });
+        }
+        _ => tracing::warn!("merge queue disabled (no DATABASE_URL, or TANDEM_MERGE_QUEUE=off)"),
     }
 
     let app = Router::new().route("/healthz", get(|| async { "ok" }));

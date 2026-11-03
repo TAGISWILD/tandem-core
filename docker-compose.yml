@@ -70,10 +70,30 @@ services:
       DATABASE_URL: postgres://tandem_git:${TANDEM_GIT_DB_PASSWORD:?set TANDEM_GIT_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
     volumes: ["repos:/data/repos"]
 
+  # Merge-queue worker (Phase 7). Runs as root only to reach the Docker socket
+  # for the verification sandbox; git itself runs as the repo owner (uid 10001).
+  # The socket is root-equivalent on the host: LOCAL DEV ONLY.
   orchestrator:
     build: { context: ., dockerfile: infra/docker/rust.Dockerfile, target: orchestrator }
+    user: root
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      sandbox-image: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgres://tandem_orch:${TANDEM_ORCH_DB_PASSWORD:?set TANDEM_ORCH_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
+      TANDEM_GIT_UID: "10001"
+      TANDEM_GIT_GID: "10001"
+      TANDEM_SANDBOX_IMAGE: tandem-verify:dev
+      TANDEM_SANDBOX_NETWORK: none
+    volumes:
+      - repos:/data/repos
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  # Builds the verification image the sandbox runs (tsc, pnpm), then exits.
+  sandbox-image:
+    image: tandem-verify:dev
+    build: { context: ., dockerfile: infra/docker/verify.Dockerfile }
+    command: ["tsc", "--version"]
 
   postgres:
     image: postgres:16-alpine
@@ -86,6 +106,7 @@ services:
       TANDEM_RELAY_DB_PASSWORD: ${TANDEM_RELAY_DB_PASSWORD:?set TANDEM_RELAY_DB_PASSWORD in .env}
       TANDEM_GIT_DB_PASSWORD: ${TANDEM_GIT_DB_PASSWORD}
       TANDEM_MCP_DB_PASSWORD: ${TANDEM_MCP_DB_PASSWORD}
+      TANDEM_ORCH_DB_PASSWORD: ${TANDEM_ORCH_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/dev-init:/docker-entrypoint-initdb.d:ro
