@@ -9,7 +9,7 @@ The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
 | Path | What |
 |---|---|
-| `apps/web` | Next.js control plane: passkey login, `/cli/auth`, Mission Control at `/control` |
+| `apps/web` | Next.js control plane: Continue with GitHub (+ optional passkeys), `/cli/auth`, `/install.ps1` and `/install.sh`, Mission Control at `/control` |
 | `apps/mcp` | MCP endpoint (`/mcp/`), Streamable HTTP |
 | `services/git-http` | Git Smart HTTP (`/git/`) in Rust: auth plus a bridge to `git http-backend` |
 | `services/orchestrator` | Merge-queue worker (compliance → AST merge → sandbox verify → advance), genesis |
@@ -66,7 +66,7 @@ Merge queue: agents push to `refs/tandem/agents/<id>/<task>`. The orchestrator g
 scripts/merge-queue-e2e.sh
 ```
 
-Mission Control is at `http://localhost:8787/control` (sign in with your passkey at `/login`). To see it populated locally, run the dev fixtures:
+Mission Control is at `http://localhost:8787/control` (sign in at `/login`). To see it populated locally, run the dev fixtures:
 
 ```bash
 scripts/dev/seed-mission-control.sh
@@ -109,3 +109,21 @@ docker compose exec git-http entrypoint init-repo <workspace>/<repo>
 ```
 
 git-http and mcp take per-user tokens: a CLI session from `tandem login`, or a token from `tandem_issue_token()`. Git sends the token as the HTTP Basic password; MCP takes it as `Authorization: Bearer`.
+
+## Accounts and the CLI installer
+
+People sign in with GitHub; a passkey can be added afterwards for faster sign-in (`/register` while signed in). The first GitHub sign-in creates the account and a personal workspace named after the GitHub login. An invite link (`/register?invite=…`) joins that workspace instead.
+
+To turn it on, create a GitHub OAuth App (github.com → Settings → Developer settings → OAuth Apps) with the callback URL `<TANDEM_RP_ORIGIN>/api/auth/github/callback`, then set `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` in `.env`. Without them the GitHub button is hidden and passkeys with an invite are the only way in. Only the public profile is read; no scopes are requested and the GitHub token is not stored.
+
+Install the CLI (npm package `@ethiccode/tandem`, command `tandem`):
+
+```powershell
+irm https://tandem.ethiccode.in/install.ps1 | iex
+```
+
+```bash
+curl -fsSL https://tandem.ethiccode.in/install.sh | sh
+```
+
+The scripts are served by `apps/web` and point the CLI at whichever server served them. Publish the CLI with `pnpm --filter @ethiccode/tandem publish` (pnpm rewrites the `workspace:` ranges; `prepublishOnly` bundles `dist/`).

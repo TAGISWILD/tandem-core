@@ -160,3 +160,7 @@ body {
   display: grid;
   gap: var(--space-4);
 }
+
+.install-note {
+  margin: 0;
+}

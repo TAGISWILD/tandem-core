@@ -35,13 +35,13 @@ export default async function Home() {
         <Card title="Install the CLI" as="section" aria-label="Install the CLI">
           <div className="install">
             <span className="install-label">Windows (PowerShell)</span>
-            <pre className="install-cmd">irm {origin}/install.ps1 | iex</pre>
+            <pre className="install-cmd">{`irm ${origin}/install.ps1 | iex`}</pre>
           </div>
           <div className="install">
             <span className="install-label">macOS and Linux</span>
-            <pre className="install-cmd">curl -fsSL {origin}/install.sh | sh</pre>
+            <pre className="install-cmd">{`curl -fsSL ${origin}/install.sh | sh`}</pre>
           </div>
-          <p className="muted small">
+          <p className="muted small install-note">
             Then run <span className="mono">tandem login</span>. Needs Node.js 24 or newer; the Windows installer adds it for you.
           </p>
         </Card>
