@@ -21,7 +21,7 @@ export const POST = handler(async (req) => {
   assertSameOrigin(req);
   const body = await readJson<Body>(req);
   const session = await getSession(req);
-  const { id: rpID, name: rpName } = rpConfig();
+  const { id: rpID, name: rpName } = rpConfig(req);
 
   const options = await tx(
     async (c) => {

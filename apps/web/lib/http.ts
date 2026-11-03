@@ -37,7 +37,9 @@ export function handler(fn: (req: Request) => Promise<Response>) {
  * blocks cross-site cookie POSTs; this also covers the pre-session endpoints.
  */
 export function assertSameOrigin(req: Request): void {
-  if (req.headers.get("origin") !== rpConfig().origin) {
+  const origin = req.headers.get("origin");
+  const expected = rpConfig(req).origin;
+  if (origin !== expected) {
     throw new HttpError(403, "bad_origin", "request origin not allowed");
   }
 }

@@ -41,9 +41,9 @@ export async function consumeChallenge(
 }
 
 /** Discoverable-credential login options: no allowCredentials, UV required. */
-export async function loginOptions(c: PoolClient) {
+export async function loginOptions(c: PoolClient, req?: Request) {
   const options = await generateAuthenticationOptions({
-    rpID: rpConfig().id,
+    rpID: rpConfig(req).id,
     userVerification: "required",
   });
   await c.query("SELECT tandem_challenge_create($1, 'login', NULL)", [fromB64url(options.challenge)]);
@@ -57,6 +57,7 @@ export async function loginOptions(c: PoolClient) {
 export async function verifyAssertion(
   c: PoolClient,
   response: AuthenticationResponseJSON,
+  req?: Request,
 ): Promise<{ principalId: string; credentialId: string }> {
   const challenge = signedChallenge(response);
   await consumeChallenge(challenge, "login");
@@ -64,7 +65,7 @@ export async function verifyAssertion(
   const cred = (await c.query("SELECT * FROM tandem_webauthn_get($1)", [fromB64url(response.rawId)])).rows[0];
   if (!cred) throw new HttpError(401, "unknown_credential", "passkey not recognised");
 
-  const { id, origin } = rpConfig();
+  const { id, origin } = rpConfig(req);
   let verification;
   try {
     verification = await verifyAuthenticationResponse({

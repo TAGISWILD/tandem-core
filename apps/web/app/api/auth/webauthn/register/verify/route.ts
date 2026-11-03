@@ -25,7 +25,7 @@ export const POST = handler(async (req) => {
     throw new HttpError(403, "session_mismatch", "this registration belongs to a different session");
   }
 
-  const { id: rpID, origin } = rpConfig();
+  const { id: rpID, origin } = rpConfig(req);
   let verification;
   try {
     verification = await verifyRegistrationResponse({

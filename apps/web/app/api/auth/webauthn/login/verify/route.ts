@@ -15,7 +15,7 @@ export const POST = handler(async (req) => {
   if (!body.response?.rawId) throw new HttpError(400, "invalid_response", "missing response");
 
   const result = await tx(async (c) => {
-    const { principalId, credentialId } = await verifyAssertion(c, body.response);
+    const { principalId, credentialId } = await verifyAssertion(c, body.response, req);
     const workspace = await resolveWorkspace(c, principalId, body.workspace).catch(() => {
       throw new HttpError(403, "no_workspace", "you are not a member of that workspace");
     });
