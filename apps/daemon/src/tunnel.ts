@@ -6,7 +6,7 @@
 
 import { EventEmitter } from "node:events";
 import { WebSocket } from "ws";
-import { NativeKeyring } from "@ethiccode.in/tandem";
+import { NativeKeyring } from "@ethiccode/tandem";
 import type { NodeTelemetryPayload, ServerFrame } from "@tandem/events";
 
 export interface TunnelConfig {

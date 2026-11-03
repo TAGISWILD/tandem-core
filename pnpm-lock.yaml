@@ -35,7 +35,7 @@ importers:
 
   apps/daemon:
     dependencies:
-      '@ethiccode.in/tandem':
+      '@ethiccode/tandem':
         specifier: workspace:*
         version: link:../cli
       '@tandem/arbiter':

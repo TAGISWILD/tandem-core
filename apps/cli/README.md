@@ -1,9 +1,9 @@
-# @ethiccode.in/tandem
+# @ethiccode/tandem
 
 > **Agent-Native Version Control & Swarm Collaboration CLI**  
 > Built by [Ethiccode](https://ethiccode.in)
 
-`@ethiccode.in/tandem` is the official command-line interface and Git credential helper for the **Tandem** platform. It bridges human developers and autonomous AI agent swarms into a deterministic, synchronized development lifecycle.
+`@ethiccode/tandem` is the official command-line interface and Git credential helper for the **Tandem** platform. It bridges human developers and autonomous AI agent swarms into a deterministic, synchronized development lifecycle.
 
 ---
 
@@ -11,14 +11,14 @@
 
 ### Run directly with npx
 ```bash
-npx @ethiccode.in/tandem --help
+npx @ethiccode/tandem --help
 ```
 
 ### Or install globally
 ```bash
-npm install -g @ethiccode.in/tandem
+npm install -g @ethiccode/tandem
 # or with pnpm
-pnpm add -g @ethiccode.in/tandem
+pnpm add -g @ethiccode/tandem
 ```
 
 ---
