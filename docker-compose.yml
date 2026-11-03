@@ -1,0 +1,72 @@
+# Local stack (PLAN.md Phase 0). Secrets come from .env (see .env.example).
+#   docker compose up --build -d && pnpm smoke
+name: tandem
+
+x-bootstrap-token: &bootstrap-token
+  TANDEM_BOOTSTRAP_TOKEN: ${TANDEM_BOOTSTRAP_TOKEN:?set TANDEM_BOOTSTRAP_TOKEN in .env}
+
+services:
+  edge:
+    build: { context: ., dockerfile: infra/nginx/Dockerfile }
+    ports: ["127.0.0.1:${TANDEM_EDGE_PORT:-8787}:8080"]
+    environment:
+      TANDEM_RESOLVER: 127.0.0.11
+      TANDEM_RESOLVER_IPV6: "off"
+      TANDEM_PUBLIC_HOST: localhost
+      TANDEM_GIT_HOST: git.localhost
+      TANDEM_REQUIRE_CLOUDFLARE: "0"
+      TANDEM_WEB_UPSTREAM: web:3000
+      TANDEM_EVENTS_UPSTREAM: events-gw:8080
+      TANDEM_GIT_UPSTREAM: git-http:8081
+      TANDEM_MCP_UPSTREAM: mcp:8090
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+
+  mcp:
+    build:
+      context: .
+      dockerfile: infra/docker/node.Dockerfile
+      args: { PKG: "@tandem/mcp", ENTRY: apps/mcp/src/server.ts }
+    environment:
+      <<: *bootstrap-token
+      PORT: "8090"
+
+  # Placeholder until Antigravity's broker lands (PLAN.md §9).
+  events-gw:
+    build:
+      context: .
+      dockerfile: infra/docker/node.Dockerfile
+      args: { PKG: "@tandem/events-gw", ENTRY: services/events-gw/src/server.ts }
+    environment:
+      <<: *bootstrap-token
+      PORT: "8080"
+
+  git-http:
+    build: { context: ., dockerfile: infra/docker/rust.Dockerfile, target: git-http }
+    environment:
+      <<: *bootstrap-token
+    volumes: ["repos:/data/repos"]
+
+  orchestrator:
+    build: { context: ., dockerfile: infra/docker/rust.Dockerfile, target: orchestrator }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    ports: ["127.0.0.1:54329:5432"]
+    environment:
+      POSTGRES_USER: tandem
+      POSTGRES_DB: tandem
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tandem -d tandem"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  repos:
+  pgdata:

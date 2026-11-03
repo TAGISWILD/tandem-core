@@ -1,0 +1,15 @@
+# Mandatory at genesis (PLAN.md §7): LF everywhere keeps Tree-sitter byte offsets stable.
+* text=auto eol=lf
+
+# Lockfiles are regenerated in the sandbox, never AST-merged (PLAN.md §6.8).
+pnpm-lock.yaml    merge=tandem-lockfile -diff linguist-generated
+package-lock.json merge=tandem-lockfile -diff linguist-generated
+yarn.lock         merge=tandem-lockfile -diff linguist-generated
+poetry.lock       merge=tandem-lockfile -diff linguist-generated
+uv.lock           merge=tandem-lockfile -diff linguist-generated
+Pipfile.lock      merge=tandem-lockfile -diff linguist-generated
+Cargo.lock        merge=tandem-lockfile -diff linguist-generated
+
+*.png binary
+*.jpg binary
+*.woff2 binary

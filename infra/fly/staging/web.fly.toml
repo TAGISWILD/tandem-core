@@ -1,0 +1,24 @@
+# Private (Flycast only — no public IPs). Deploy from the repo root:
+#   fly deploy . -c infra/fly/staging/web.fly.toml
+app = "tandem-staging-web"
+primary_region = "bom"
+
+[build]
+  dockerfile = "../../../apps/web/Dockerfile"
+
+[http_service]
+  internal_port = 3000
+  force_https = false
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "2s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

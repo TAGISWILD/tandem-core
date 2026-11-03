@@ -1,0 +1,30 @@
+# Private (Flycast only). Secrets: TANDEM_BOOTSTRAP_TOKEN.
+#   fly deploy . -c infra/fly/staging/mcp.fly.toml
+app = "tandem-staging-mcp"
+primary_region = "bom"
+
+[build]
+  dockerfile = "../../docker/node.Dockerfile"
+  [build.args]
+    PKG = "@tandem/mcp"
+    ENTRY = "apps/mcp/src/server.ts"
+
+[env]
+  PORT = "8090"
+
+[http_service]
+  internal_port = 8090
+  force_https = false
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "2s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

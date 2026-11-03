@@ -1,0 +1,36 @@
+# Public edge for staging. Deploy from the repo root:
+#   fly deploy . -c infra/fly/staging/edge.fly.toml
+app = "tandem-staging-edge"
+primary_region = "bom"
+
+[build]
+  dockerfile = "../../nginx/Dockerfile"
+
+[env]
+  # Fly's internal DNS. Flycast names resolve to stable private IPv6 addresses.
+  TANDEM_RESOLVER = "[fdaa::3]"
+  TANDEM_RESOLVER_IPV6 = "on"
+  TANDEM_PUBLIC_HOST = "tandem-staging.ethiccode.in"
+  TANDEM_GIT_HOST = "git.tandem-staging.ethiccode.in"
+  TANDEM_REQUIRE_CLOUDFLARE = "1"
+  TANDEM_WEB_UPSTREAM = "tandem-staging-web.flycast"
+  TANDEM_EVENTS_UPSTREAM = "tandem-staging-events.flycast"
+  TANDEM_GIT_UPSTREAM = "tandem-staging-git.flycast"
+  TANDEM_MCP_UPSTREAM = "tandem-staging-mcp.flycast"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "5s"
+    interval = "15s"
+    timeout = "2s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

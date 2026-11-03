@@ -1,0 +1,61 @@
+/* Token-only styling: no literal colors, sizes or fonts (PLAN.md §3.5). */
+:root {
+  --font-sans: var(--font-parkinsans), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+.shell {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--space-16) var(--space-4);
+}
+
+.title {
+  margin: 0 0 var(--space-2);
+}
+
+.title-dot {
+  color: var(--color-accent);
+}
+
+.muted {
+  color: var(--color-text-muted);
+  margin: 0 0 var(--space-8);
+}
+
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+
+.routes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.route {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}

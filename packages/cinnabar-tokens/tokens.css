@@ -1,0 +1,44 @@
+/*
+ * Cinnabar tokens, verbatim from ethiccode.in/cinnabar (fetched 2026-11-03).
+ * Semantic names are the public API (PLAN.md §3.2, D1). Hand-maintained until
+ * Phase 6 generates this file from tokens.json; the compliance gate (§3.5)
+ * treats this package as the only place literal colors may appear.
+ */
+:root {
+  --color-accent: #f2542d;
+  --color-accent-hover: #ff6a44;
+  --color-bg: #0b0b0d;
+  --color-surface: #16161a;
+  --color-paper: #f7f7f5;
+  --color-line: #232328;
+  --color-text: #f7f7f5;
+  --color-text-muted: #a1a1aa;
+
+  --status-success: #22c55e;
+  --status-pending: #eab308;
+  --status-failed: #e11d48;
+  --status-new: #f2542d;
+
+  --font-sans: "Parkinsans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-xs: 6px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-panel: 300ms;
+}

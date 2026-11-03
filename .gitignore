@@ -1,0 +1,19 @@
+# Secrets — never commit (copy .env.example to .env)
+.env
+.env.*
+!.env.example
+!.env.staging.example
+
+# Node
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Rust
+target/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+next-env.d.ts

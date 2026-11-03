@@ -1,0 +1,9 @@
+{
+  "name": "@tandem/cinnabar-tokens",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cinnabar design tokens (PLAN.md §3). Phase 0 ships the published CSS variables; the DTCG source and generated registry land in Phase 6.",
+  "exports": {
+    "./tokens.css": "./tokens.css"
+  }
+}

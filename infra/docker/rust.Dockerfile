@@ -1,0 +1,40 @@
+# syntax=docker/dockerfile:1.7
+# Builds every Rust service once; pick one with `--target git-http|orchestrator`.
+# Build context: repository root.
+
+FROM rust:1.89-slim-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY services services
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -p git-http -p orchestrator \
+ && mkdir -p /out \
+ && cp target/release/git-http target/release/orchestrator /out/
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --create-home tandem
+
+FROM runtime AS git-http
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /data/repos \
+ && chown tandem:tandem /data/repos
+COPY --from=build /out/git-http /usr/local/bin/git-http
+COPY infra/docker/git-http-entrypoint.sh /usr/local/bin/entrypoint
+ENV TANDEM_REPO_ROOT=/data/repos
+VOLUME /data/repos
+EXPOSE 8081
+# Starts as root only to fix volume ownership, then drops to `tandem`.
+ENTRYPOINT ["/usr/bin/tini", "--", "entrypoint"]
+
+FROM runtime AS orchestrator
+COPY --from=build /out/orchestrator /usr/local/bin/orchestrator
+USER tandem
+EXPOSE 8070
+ENTRYPOINT ["/usr/bin/tini", "--", "orchestrator"]

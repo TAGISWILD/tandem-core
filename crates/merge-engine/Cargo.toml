@@ -1,0 +1,10 @@
+[package]
+name = "merge-engine"
+description = "Entity-level 3-way semantic merge for TypeScript and Python (PLAN.md §6)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

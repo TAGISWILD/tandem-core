@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/merge-engine", "services/git-http", "services/orchestrator"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+futures-util = "0.3"
+subtle = "2.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "io-util", "signal", "fs"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -1,0 +1,32 @@
+# The single git-node (PLAN.md §1): owns the repos volume, so exactly one Machine.
+# Private (Flycast only). Secrets: TANDEM_BOOTSTRAP_TOKEN.
+#   fly volumes create tandem_repos -a tandem-staging-git -r bom -s 10
+#   fly deploy . -c infra/fly/staging/git.fly.toml
+app = "tandem-staging-git"
+primary_region = "bom"
+
+[build]
+  dockerfile = "../../docker/rust.Dockerfile"
+  build-target = "git-http"
+
+[mounts]
+  source = "tandem_repos"
+  destination = "/data/repos"
+  snapshot_retention = 14
+
+[http_service]
+  internal_port = 8081
+  force_https = false
+  # Never stop: the volume pins this Machine, and cold starts would stall pushes.
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "2s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"

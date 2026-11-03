@@ -1,0 +1,24 @@
+# Private, no inbound traffic yet. Secrets: DATABASE_URL, DATABASE_URL_DIRECT (Neon).
+#   fly deploy . -c infra/fly/staging/orchestrator.fly.toml
+app = "tandem-staging-orch"
+primary_region = "bom"
+
+[build]
+  dockerfile = "../../docker/rust.Dockerfile"
+  build-target = "orchestrator"
+
+[[services]]
+  internal_port = 8070
+  protocol = "tcp"
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[services.http_checks]]
+    interval = "15s"
+    timeout = "2s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
