@@ -122,7 +122,9 @@ export function MissionControl({ principalId }: { principalId: string }) {
               {state.feed.slice(0, 14).map((f) => (
                 <li key={f.seq} className="mc-feed__item">
                   <span className="mono mc-feed__type">{f.type}</span>
-                  <span>{f.summary}</span>
+                  <span>
+                    <strong>{nameOf(f.actor)}</strong> {f.summary}
+                  </span>
                 </li>
               ))}
             </ol>

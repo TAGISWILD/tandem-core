@@ -77,11 +77,14 @@ test("DAG layout by dependency depth, robust to cycles and unknown deps", () => 
   assert.equal(cyclic.columns.flat().length, 2, "cycles don't hang or drop tasks");
 });
 
-test("events Mission Control doesn't model stay out of the feed", () => {
+test("token churn stays out of the feed; workspace activity is in it", () => {
   const s = emptyState();
   applyEvent(s, ev("auth.token_issued", { token_id: "x" }));
-  applyEvent(s, ev("git.ref.updated", { ref: "refs/heads/main" }));
   assert.equal(s.feed.length, 0);
+  applyEvent(s, ev("git.ref.updated", { ref: "refs/heads/main", new_oid: "1e3e174e9d" }));
+  assert.equal(s.feed[0].summary, "pushed 1e3e174 to main");
+  applyEvent(s, ev("repo.created", { name: "test-one" }));
+  assert.equal(s.feed[0].summary, "created repository test-one");
 });
 
 test("live arbiter frames drive the same stages, once per frame", () => {

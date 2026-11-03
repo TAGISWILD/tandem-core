@@ -9,6 +9,9 @@ export const MISSION_EVENT_TYPES = [
   "merge.queued", "merge.completed", "merge.rejected", "merge.conflict", "merge.failed",
   "verification.started", "verification.passed", "verification.failed",
   "compliance.violation", "upstream.promoted", "upstream.updated", "upstream.echo_ignored", "upstream.failed",
+  // Workspace activity: pushes, repos, people, agents and their leases.
+  "git.ref.updated", "repo.created", "workspace.created", "auth.principal_joined", "member.role_changed",
+  "member.removed", "invite.created", "entity.claimed", "entity.released", "entity.lease_expired",
 ];
 
 export type TaskStage = "pending" | "cfp" | "bidding" | "awarded" | "running" | "completed" | "failed";
@@ -62,6 +65,8 @@ export interface FeedItem {
   type: string;
   summary: string;
   at: string;
+  /** Who did it; the UI resolves the name. */
+  actor: string;
 }
 
 export interface MissionState {
@@ -122,6 +127,20 @@ function summarize(e: Envelope): string {
     case "verification.failed": return `verification failed for ${short(p.sha)}`;
     case "upstream.promoted": return `milestone ${p.milestone} promoted upstream`;
     case "upstream.echo_ignored": return `upstream echo ignored`;
+    case "git.ref.updated": {
+      const ref = String(p.ref ?? "");
+      const where = ref.startsWith("refs/heads/") ? ref.slice(11) : ref.startsWith("refs/tandem/agents/") ? "a staging branch" : ref;
+      return /^0+$/.test(String(p.new_oid ?? "")) ? `deleted ${where}` : `pushed ${short(p.new_oid)} to ${where}`;
+    }
+    case "repo.created": return `created repository ${p.name}`;
+    case "workspace.created": return `created the workspace`;
+    case "auth.principal_joined": return p.role === "agent" ? `added agent ${p.name ?? ""}`.trim() : `joined as ${p.role}`;
+    case "member.role_changed": return `changed a role from ${p.from} to ${p.to}`;
+    case "member.removed": return `removed a ${p.role}`;
+    case "invite.created": return `invited a new ${p.role}`;
+    case "entity.claimed": return `claimed ${p.entity_key ?? "an entity"}`;
+    case "entity.released": return `released ${p.entity_key ?? "an entity"}`;
+    case "entity.lease_expired": return `lease expired on ${p.entity_key ?? "an entity"}`;
     default: return e.type;
   }
 }
@@ -166,7 +185,7 @@ export function applyEvent(s: MissionState, e: Envelope): MissionState {
       break;
     }
   }
-  s.feed = [{ seq, type: e.type, summary: summarize(e), at }, ...s.feed].slice(0, FEED_LIMIT);
+  s.feed = [{ seq, type: e.type, summary: summarize(e), at, actor: e.actor_id }, ...s.feed].slice(0, FEED_LIMIT);
   s.lastSeq = Math.max(s.lastSeq, seq);
   return s;
 }
