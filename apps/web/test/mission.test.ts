@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyAuctionFrame, isAuctionFrame,
   applyEvent, applyMergeRows, applyTelemetry, emptyState, layoutDag, liveNodes, platformOf, type Envelope,
 } from "../lib/mission.ts";
 
@@ -81,4 +82,17 @@ test("events Mission Control doesn't model stay out of the feed", () => {
   applyEvent(s, ev("auth.token_issued", { token_id: "x" }));
   applyEvent(s, ev("git.ref.updated", { ref: "refs/heads/main" }));
   assert.equal(s.feed.length, 0);
+});
+
+test("live arbiter frames drive the same stages, once per frame", () => {
+  const s = emptyState();
+  const cfp = { type: "auction.cfp", cfp_id: "c9", task_id: "t9", workspace_id: "w", timestamp: 1 };
+  const bid = { type: "auction.bid", cfp_id: "c9", task_id: "t9", node_id: "mbp", timestamp: 2 };
+  assert.ok(isAuctionFrame(cfp) && !isAuctionFrame({ type: "merge.completed", seq: 3 }));
+  applyAuctionFrame(s, cfp);
+  applyAuctionFrame(s, bid);
+  applyAuctionFrame(s, bid); // the wrapped copy of the same frame
+  assert.deepEqual([s.tasks.t9.stage, s.tasks.t9.proposals], ["bidding", 1]);
+  applyAuctionFrame(s, { type: "CNP_AWARD", cfp_id: "c9", task_id: "t9", node_id: "mbp", timestamp: 3 });
+  assert.deepEqual([s.tasks.t9.stage, s.tasks.t9.winner], ["awarded", "mbp"]);
 });

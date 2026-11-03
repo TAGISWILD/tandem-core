@@ -344,6 +344,22 @@ export class EventsGateway extends EventEmitter {
   /**
    * Broadcasts auction protocol frames (CFP, Award, Rejection) to connected daemons
    */
+  /**
+   * Workspace of each auction, learned from its CFP (the only CNP frame that
+   * carries workspace_id) so bids, awards, rejections and claims for the
+   * same cfp/task can be scoped too. Bounded: oldest entries are dropped.
+   */
+  private readonly auctionWorkspace = new Map<string, string>();
+
+  private auctionScope(frame: Record<string, any>): string | undefined {
+    if (typeof frame.workspace_id === "string") {
+      for (const key of [frame.cfp_id, frame.task_id]) if (key) this.auctionWorkspace.set(String(key), frame.workspace_id);
+      while (this.auctionWorkspace.size > 10_000) this.auctionWorkspace.delete(this.auctionWorkspace.keys().next().value!);
+      return frame.workspace_id;
+    }
+    return this.auctionWorkspace.get(String(frame.cfp_id)) ?? this.auctionWorkspace.get(String(frame.task_id));
+  }
+
   broadcastAuctionFrame(payload: unknown, topic: string): void {
     const frame: ServerFrame = {
       op: "EVENT",
@@ -352,9 +368,13 @@ export class EventsGateway extends EventEmitter {
       payload: payload as any,
       timestamp: Date.now(),
     };
+    // Tenant isolation: per-user sockets only see their workspace's auctions;
+    // frames whose workspace is unknown go to service clients only.
+    const workspace = this.auctionScope((payload ?? {}) as Record<string, any>);
 
     const directMsg = JSON.stringify(payload);
     for (const client of this.clients.values()) {
+      if (client.identity.kind === "principal" && client.identity.workspaceId !== workspace) continue;
       if (
         client.topics.size === 0 ||
         matchesAnyTopic(client.topics, topic) ||

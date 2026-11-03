@@ -129,3 +129,24 @@ test("telemetry is stamped with the sender's workspace and only reaches that wor
   for (const c of [dashAlpha, dashBeta, laptop, late]) c.ws.close();
   await close();
 });
+
+test("live auction frames are scoped by the CFP's workspace", async () => {
+  const { gateway, port, close } = await setup();
+  const alpha = connect(port, "tdm_ws_alpha");
+  const beta = connect(port, "tdm_ws_beta");
+  const svc = connect(port, BOOTSTRAP);
+  await Promise.all([alpha.opened, beta.opened, svc.opened]);
+  for (const c of [alpha, beta, svc]) c.ws.send(JSON.stringify({ op: "SUBSCRIBE", trace_id: "t", payload: { topics: ["*"] } }));
+  await settle();
+  gateway.broadcastAuctionFrame({ type: "auction.cfp", cfp_id: "c1", task_id: "t1", workspace_id: "ws-alpha", timestamp: 1 }, "auction:cfp");
+  gateway.broadcastAuctionFrame({ type: "auction.award", cfp_id: "c1", task_id: "t1", node_id: "mbp", timestamp: 2 }, "auction:award");
+  gateway.broadcastAuctionFrame({ type: "auction.award", cfp_id: "unknown", task_id: "tx", node_id: "n", timestamp: 3 }, "auction:award");
+  await settle();
+  const auctions = (c: { received: any[] }) =>
+    c.received.filter((f) => (f.type ?? f.payload?.type ?? "").startsWith("auction.")).map((f) => f.type ?? f.payload.type);
+  assert.deepEqual(auctions(alpha), ["auction.cfp", "auction.cfp", "auction.award", "auction.award"], "raw + wrapped copies, own workspace only");
+  assert.deepEqual(auctions(beta), [], "another workspace sees no auction traffic");
+  assert.equal(auctions(svc).length, 6, "services see all, including frames with no known workspace");
+  for (const c of [alpha, beta, svc]) c.ws.close();
+  await close();
+});

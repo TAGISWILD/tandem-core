@@ -65,6 +65,8 @@ export interface FeedItem {
 }
 
 export interface MissionState {
+  /** Live auction frames already applied (they arrive both raw and wrapped). */
+  seenFrames: string[];
   tasks: Record<string, Task>;
   merges: Record<string, MergeItem>;
   nodes: Record<string, NodeView>;
@@ -72,7 +74,7 @@ export interface MissionState {
   lastSeq: number;
 }
 
-export const emptyState = (): MissionState => ({ tasks: {}, merges: {}, nodes: {}, feed: [], lastSeq: 0 });
+export const emptyState = (): MissionState => ({ seenFrames: [], tasks: {}, merges: {}, nodes: {}, feed: [], lastSeq: 0 });
 
 const FEED_LIMIT = 40;
 /** Nodes that stop heartbeating (TTL in events-gw is 10s) fade out. */
@@ -236,4 +238,43 @@ export function layoutDag(tasks: Task[]): { columns: Task[][]; edges: Array<[str
   for (const t of [...tasks].sort((a, b) => a.id.localeCompare(b.id))) (columns[depthOf(t.id)] ??= []).push(t);
   const edges: Array<[string, string]> = tasks.flatMap((t) => t.dependsOn.filter((d) => byId.has(d)).map((d) => [d, t.id] as [string, string]));
   return { columns: columns.filter(Boolean), edges };
+}
+
+const AUCTION_TYPES: Record<string, string> = {
+  "auction.cfp": "cnp.cfp_broadcast",
+  CNP_CFP: "cnp.cfp_broadcast",
+  "auction.bid": "cnp.proposal_submitted",
+  CNP_PROPOSAL: "cnp.proposal_submitted",
+  "auction.award": "cnp.contract_awarded",
+  CNP_AWARD: "cnp.contract_awarded",
+  "auction.rejection": "cnp.contract_rejected",
+  CNP_REJECTION: "cnp.contract_rejected",
+  "task.claimed": "task.claimed",
+};
+let syntheticSeq = 0;
+
+/**
+ * Live CNP frames from the arbiter (events-gw broadcasts them directly, not
+ * through the event store). Maps them onto the same auction stages, once per
+ * frame, as negative synthetic seqs so they never collide with stored events.
+ */
+export function applyAuctionFrame(s: MissionState, frame: Record<string, any>): MissionState {
+  const type = AUCTION_TYPES[frame?.type];
+  if (!type || !frame.task_id) return s;
+  const key = `${frame.type}:${frame.cfp_id ?? ""}:${frame.task_id}:${frame.node_id ?? ""}`;
+  if (s.seenFrames.includes(key)) return s;
+  s.seenFrames = [key, ...s.seenFrames].slice(0, 500);
+  return applyEvent(s, {
+    seq: --syntheticSeq,
+    stream: `task:${frame.task_id}`,
+    type,
+    actor_id: frame.node_id ?? "arbiter",
+    payload: frame,
+    occurred_at: new Date(Number(frame.timestamp) || Date.now()).toISOString(),
+  });
+}
+
+/** True for frames the arbiter broadcasts directly (raw, or wrapped with global_seq 0). */
+export function isAuctionFrame(frame: Record<string, any>): boolean {
+  return typeof frame?.type === "string" && frame.type in AUCTION_TYPES && !("seq" in frame);
 }

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar, Badge, Button, Card, EmptyState } from "@tandem/cinnabar-ui";
 import {
-  applyEvent, applyMergeRows, applyTelemetry, emptyState, layoutDag, liveNodes, platformOf,
+  applyAuctionFrame, applyEvent, applyMergeRows, applyTelemetry, emptyState, isAuctionFrame, layoutDag, liveNodes, platformOf,
   type Envelope, type MergeItem, type MissionState, type NodeView, type Task, type TaskStage,
 } from "@/lib/mission";
 import { postJson } from "../post-json";
@@ -40,7 +40,9 @@ export function MissionControl({ principalId }: { principalId: string }) {
       };
       ws.onmessage = (msg) => {
         const frame = JSON.parse(String(msg.data));
-        if (frame.op === "EVENT") update((s) => applyEvent(s, frame.payload as Envelope));
+        if (isAuctionFrame(frame)) update((s) => applyAuctionFrame(s, frame));
+        else if (frame.op === "EVENT" && isAuctionFrame(frame.payload)) update((s) => applyAuctionFrame(s, frame.payload));
+        else if (frame.op === "EVENT") update((s) => applyEvent(s, frame.payload as Envelope));
         else if (frame.op === "TELEMETRY") update((s) => applyTelemetry(s, frame.payload));
         else if (frame.op === "ERROR" && frame.code === "SLOW_CONSUMER_RESYNC_REQUIRED") ws.close();
       };
