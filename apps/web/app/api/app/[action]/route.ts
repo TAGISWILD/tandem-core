@@ -111,11 +111,61 @@ const actions: Record<string, (x: Ctx) => Promise<Result>> = {
     return { body: { ok: true } };
   },
 
+  // Collaboration (each repo's channel and board)
+  "channel.post": async ({ c, body }) => {
+    const id = (await c.query("SELECT tandem_channel_post($1, $2, 'web') AS id", [await repoByName(c, body), str(body, "text", 8000)])).rows[0].id;
+    return { body: { id: Number(id) } };
+  },
+  "board.add": async ({ c, body }) => {
+    const kind = str(body, "kind", 10);
+    if (!["phase", "subphase", "task"].includes(kind)) throw new HttpError(400, "invalid", "unknown kind");
+    const parent = typeof body.parent_id === "string" && body.parent_id ? body.parent_id : null;
+    const id = (await c.query("SELECT tandem_board_add($1, $2, $3::board_kind, $4) AS id", [await repoByName(c, body), parent, kind, str(body, "title", 200)])).rows[0].id;
+    return { body: { id } };
+  },
+  "board.update": async ({ c, body }) => {
+    const status = typeof body.status === "string" ? body.status : null;
+    if (status && !["todo", "doing", "done", "blocked"].includes(status)) throw new HttpError(400, "invalid", "unknown status");
+    const title = typeof body.title === "string" ? body.title.slice(0, 200) : null;
+    await c.query("SELECT tandem_board_update($1, $2::board_status, NULL, $3)", [str(body, "item_id", 40), status, title]);
+    return { body: { ok: true } };
+  },
+  "board.delete": async ({ c, body }) => {
+    await c.query("SELECT tandem_board_delete($1)", [str(body, "item_id", 40)]);
+    return { body: { ok: true } };
+  },
+  "plan.decide": async ({ c, body }) => {
+    const n = (await c.query("SELECT tandem_plan_decide($1, $2) AS n", [str(body, "plan_id", 40), body.accept === true])).rows[0].n;
+    return { body: { items: n } };
+  },
+  // Turn an agent session's live step list into a plan proposal (one phase).
+  "plan.from_progress": async ({ c, body }) => {
+    const repo = await repoByName(c, body);
+    const row = (
+      await c.query(
+        `SELECT a.title, a.plan, a.source, p.display_name FROM agent_progress a JOIN principal p ON p.id = a.principal_id
+         WHERE a.repo_id = $1 AND a.principal_id = $2 AND a.source = $3 AND a.session_key = $4`,
+        [repo, str(body, "principal_id", 40), str(body, "source", 60), str(body, "session", 120)],
+      )
+    ).rows[0];
+    if (!row || !row.plan.length) throw new HttpError(404, "not_found", "that session has no plan to propose");
+    const title = (row.title ?? `${row.display_name}'s ${row.source} plan`).slice(0, 200);
+    const tree = [{ title, tasks: row.plan.map((s: { step: string }) => ({ title: s.step.slice(0, 200) })) }];
+    const id = (await c.query("SELECT tandem_plan_propose($1, $2, NULL, $3, $4) AS id", [repo, title, JSON.stringify(tree), row.source])).rows[0].id;
+    return { body: { plan_id: id } };
+  },
+
   "session.logout": async ({ c, session }) => {
     await c.query("SELECT tandem_revoke_token($1)", [session.tokenId]);
     return { body: { ok: true }, clear: true };
   },
 };
+
+async function repoByName(c: PoolClient, body: Body): Promise<string> {
+  const r = await c.query("SELECT id::text FROM repo WHERE name = $1", [str(body, "repo", 63)]);
+  if (!r.rows[0]) throw new HttpError(404, "not_found", "repository not found");
+  return r.rows[0].id;
+}
 
 async function agentToken(c: PoolClient, session: Session, agentId: string, label: string | null): Promise<string> {
   const secret = newSecret("tdm_agent");

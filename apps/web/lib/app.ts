@@ -321,3 +321,125 @@ export async function account(session: Session): Promise<AccountData> {
     };
   });
 }
+
+// ── Collaboration: board, plans, live progress, channel ──────────────
+
+export interface BoardNode {
+  id: string;
+  parentId: string | null;
+  kind: "phase" | "subphase" | "task";
+  title: string;
+  detail: string | null;
+  status: "todo" | "doing" | "done" | "blocked";
+  note: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+  children: BoardNode[];
+}
+export interface PlanProposal {
+  id: string;
+  title: string;
+  summary: string | null;
+  tree: unknown[];
+  by: string;
+  via: string | null;
+  at: string;
+}
+export interface LiveSession {
+  key: string;
+  principalId: string;
+  who: string;
+  kind: string;
+  source: string;
+  session: string;
+  title: string | null;
+  plan: { step: string; status: string }[];
+  note: string | null;
+  thinking: string | null;
+  at: string;
+}
+
+export async function boardData(session: Session, repoId: string): Promise<{ board: BoardNode[]; plans: PlanProposal[]; live: LiveSession[] }> {
+  return asSession(session, async (c) => {
+    const items = (
+      await c.query(
+        `SELECT b.id::text, b.parent_id::text, b.kind, b.title, b.detail, b.status, b.note, p.display_name AS by, b.updated_at
+         FROM board_item b LEFT JOIN principal p ON p.id = coalesce(b.updated_by, b.created_by)
+         WHERE b.repo_id = $1 ORDER BY b.position, b.created_at`,
+        [repoId],
+      )
+    ).rows;
+    const byId = new Map<string, BoardNode>(
+      items.map((i) => [
+        i.id,
+        { id: i.id, parentId: i.parent_id, kind: i.kind, title: i.title, detail: i.detail, status: i.status, note: i.note, updatedBy: i.by, updatedAt: i.updated_at.toISOString(), children: [] },
+      ]),
+    );
+    const board: BoardNode[] = [];
+    for (const n of byId.values()) (n.parentId && byId.get(n.parentId) ? byId.get(n.parentId)!.children : board).push(n);
+    const plans = (
+      await c.query(
+        `SELECT b.id::text, b.title, b.summary, b.tree, p.display_name AS by, b.via, b.created_at FROM board_plan b
+         JOIN principal p ON p.id = b.proposed_by WHERE b.repo_id = $1 AND b.status = 'proposed' ORDER BY b.created_at DESC`,
+        [repoId],
+      )
+    ).rows.map((r) => ({ id: r.id, title: r.title, summary: r.summary, tree: r.tree, by: r.by, via: r.via, at: r.created_at.toISOString() }));
+    const live = (
+      await c.query(
+        `SELECT a.principal_id::text, p.display_name AS who, p.kind, a.source, a.session_key, a.title, a.plan, a.note, a.thinking, a.updated_at
+         FROM agent_progress a JOIN principal p ON p.id = a.principal_id
+         WHERE a.repo_id = $1 AND a.updated_at > now() - interval '3 days' ORDER BY a.updated_at DESC LIMIT 20`,
+        [repoId],
+      )
+    ).rows.map((r) => ({
+      key: `${r.principal_id}|${r.source}|${r.session_key}`,
+      principalId: r.principal_id,
+      who: r.who,
+      kind: r.kind,
+      source: r.source,
+      session: r.session_key,
+      title: r.title,
+      plan: r.plan,
+      note: r.note,
+      thinking: r.thinking,
+      at: r.updated_at.toISOString(),
+    }));
+    return { board, plans, live };
+  });
+}
+
+export interface ChatMessage {
+  id: number;
+  author: string;
+  authorKind: string;
+  avatarUrl: string | null;
+  via: string | null;
+  body: string;
+  at: string;
+  mine: boolean;
+  mentionsMe: boolean;
+}
+
+export async function channelData(session: Session, repoId: string): Promise<ChatMessage[]> {
+  return asSession(session, async (c) => {
+    const r = await c.query(
+      `SELECT * FROM (
+         SELECT m.id, p.display_name AS author, p.kind, g.avatar_url, m.via, m.body, m.created_at,
+                m.author_id = $2 AS mine, $2::uuid = ANY (m.mentions) AS mentions_me
+         FROM channel_message m JOIN principal p ON p.id = m.author_id LEFT JOIN github_identity_public g ON g.principal_id = p.id
+         WHERE m.repo_id = $1 ORDER BY m.id DESC LIMIT 200) x ORDER BY id`,
+      [repoId, session.principalId],
+    );
+    return r.rows.map((m) => ({
+      id: Number(m.id),
+      author: m.author,
+      authorKind: m.kind,
+      avatarUrl: m.avatar_url,
+      via: m.via,
+      body: m.body,
+      at: m.created_at.toISOString(),
+      mine: m.mine,
+      mentionsMe: m.mentions_me,
+    }));
+  });
+}

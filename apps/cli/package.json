@@ -1,6 +1,6 @@
 {
   "name": "@ethiccode/tandem",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tandem CLI: sign in, sync repositories, and the git credential helper for Tandem",
   "type": "module",
   "bin": {
@@ -25,7 +25,7 @@
     "build": "node build.mjs",
     "prepublishOnly": "pnpm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types src/__tests__/cli.test.ts"
+    "test": "node --test --experimental-strip-types src/__tests__/cli.test.ts src/__tests__/watch.test.ts"
   },
   "devDependencies": {
     "@tandem/events": "workspace:*",

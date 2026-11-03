@@ -29,7 +29,7 @@ export async function repoContext(name: string, search: Search, next: string): P
   return { session, workspace: shell.workspace.slug, repo, refs, ref, cloneUrl: cloneUrl(shell.workspace.slug, repo.name) };
 }
 
-export type RepoTab = "code" | "commits" | "queue";
+export type RepoTab = "code" | "commits" | "board" | "channel" | "queue";
 
 export function RepoFrame({ ctx, tab, children, crumbs }: { ctx: RepoContext; tab: RepoTab; children: ReactNode; crumbs?: ReactNode }) {
   const base = `/repos/${ctx.repo.name}`;
@@ -56,11 +56,17 @@ export function RepoFrame({ ctx, tab, children, crumbs }: { ctx: RepoContext; ta
         <a href={`${base}/commits${q}`} className={tab === "commits" ? "repo-tab is-active" : "repo-tab"}>
           Commits
         </a>
+        <a href={`${base}/board`} className={tab === "board" ? "repo-tab is-active" : "repo-tab"}>
+          Board
+        </a>
+        <a href={`${base}/channel`} className={tab === "channel" ? "repo-tab is-active" : "repo-tab"}>
+          Channel
+        </a>
         <a href={`${base}/queue`} className={tab === "queue" ? "repo-tab is-active" : "repo-tab"}>
           Merge queue{queued ? ` · ${queued}` : ""}
         </a>
       </nav>
-      {ctx.refs.branches.length && tab !== "queue" ? (
+      {ctx.refs.branches.length && (tab === "code" || tab === "commits") ? (
         <div className="repo-bar">
           <RefPicker current={ctx.ref ?? ""} branches={ctx.refs.branches} staging={ctx.refs.staging} />
           {crumbs ? <div className="crumbs">{crumbs}</div> : null}

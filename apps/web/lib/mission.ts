@@ -12,6 +12,9 @@ export const MISSION_EVENT_TYPES = [
   // Workspace activity: pushes, repos, people, agents and their leases.
   "git.ref.updated", "repo.created", "workspace.created", "auth.principal_joined", "member.role_changed",
   "member.removed", "invite.created", "entity.claimed", "entity.released", "entity.lease_expired",
+  // Collaboration: repo channels, the feature board and live agent plans.
+  "channel.message", "board.plan_proposed", "board.plan_accepted", "board.plan_rejected", "board.item_added",
+  "board.item_updated", "board.item_removed", "agent.progress",
 ];
 
 export type TaskStage = "pending" | "cfp" | "bidding" | "awarded" | "running" | "completed" | "failed";
@@ -141,6 +144,14 @@ function summarize(e: Envelope): string {
     case "entity.claimed": return `claimed ${p.entity_key ?? "an entity"}`;
     case "entity.released": return `released ${p.entity_key ?? "an entity"}`;
     case "entity.lease_expired": return `lease expired on ${p.entity_key ?? "an entity"}`;
+    case "channel.message": return `said: ${String(p.preview ?? "").slice(0, 120)}`;
+    case "board.plan_proposed": return `proposed a plan: ${p.title}`;
+    case "board.plan_accepted": return `accepted the plan "${p.title}" (${p.items} items)`;
+    case "board.plan_rejected": return `rejected the plan "${p.title}"`;
+    case "board.item_added": return `added ${p.kind} "${p.title}"`;
+    case "board.item_updated": return p.from !== p.to ? `moved "${p.title}" to ${p.to}` : `updated "${p.title}"`;
+    case "board.item_removed": return `removed "${p.title}"`;
+    case "agent.progress": return `is on step ${Number(p.done) + (p.current ? 1 : 0)}/${p.steps}${p.current ? `: ${p.current}` : ""} (${p.source})`;
     default: return e.type;
   }
 }

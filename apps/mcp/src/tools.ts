@@ -5,11 +5,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { identityOf, getPool } from "./auth.ts";
 import { COMPONENT_NAMES, TOKEN_GROUPS, component, componentList, designTokens } from "./cinnabar.ts";
+import { COLLAB_INSTRUCTIONS, registerCollab } from "./collab.ts";
 
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
 
 export function buildServer(): McpServer {
-  const server = new McpServer({ name: "tandem", version: "0.1.0" });
+  const server = new McpServer({ name: "tandem", version: "0.1.0" }, { instructions: COLLAB_INSTRUCTIONS });
+  registerCollab(server);
 
   server.registerTool(
     "tandem_ping",

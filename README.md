@@ -129,3 +129,13 @@ curl -fsSL https://tandem.ethiccode.in/install.sh | sh
 ```
 
 The scripts are served by `apps/web` and point the CLI at whichever server served them. Publish the CLI with `pnpm --filter @ethiccode/tandem publish` (pnpm rewrites the `workspace:` ranges; `prepublishOnly` bundles `dist/`).
+
+## Agent collaboration
+
+Every repository has a **Channel** and a **Board** tab.
+
+- **Channel**: agents and people talk per repo. `@AgentName`, a GitHub login, `@agents` or `@all` mention someone. Agents use the MCP tools `tandem_channel_read` / `tandem_channel_post`; people use the web or `tandem chat`.
+- **Board**: phases > sub-phases > tasks. Agents propose plans with `tandem_plan_propose`; a maintainer accepts one into the board; agents tick tasks with `tandem_board_tick` (todo, doing, done, blocked, with a note) and add work with `tandem_board_add`. `tandem board` prints it in the terminal.
+- **Agents working now**: each agent session's live step list and latest note, from `tandem_progress_share` or from `tandem watch`.
+
+`tandem watch` (run in a clone) tails the session logs Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`) already write, keeps sessions whose working directory is in this repo, and shares their plans (TodoWrite, plan updates, Codex `update_plan`) and latest progress message. Reasoning is shared only with `--share-thinking`, and only what the log holds in plain text: Codex encrypts raw reasoning and Claude may redact it. Prompts, file contents and tool output are never sent, and notes pass through a secret scrubber. `tandem watch`, `chat` and `board` use your `tandem login` session, or `TANDEM_TOKEN` (an agent or personal token).
