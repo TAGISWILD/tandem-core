@@ -4,6 +4,16 @@
  *   prod     TANDEM_RP_ID=tandem.ethiccode.in          TANDEM_RP_ORIGIN=https://tandem.ethiccode.in
  *   staging  TANDEM_RP_ID=tandem-staging.ethiccode.in  TANDEM_RP_ORIGIN=https://tandem-staging.ethiccode.in
  *   local    TANDEM_RP_ID=localhost                    TANDEM_RP_ORIGIN=http://localhost:8787
+ *
+ * The RP is configuration, never derived from request headers. Origin and
+ * Host are attacker-controlled: deriving the RP from them would let any page
+ * on an accepted domain pass the origin check and bind passkeys to itself,
+ * which is exactly the phishing WebAuthn exists to prevent.
+ *
+ * If one deployment genuinely serves several hostnames, list each *exact*
+ * origin in TANDEM_RP_EXTRA_ORIGINS (comma-separated, e.g.
+ * "https://tandem-staging-edge.fly.dev"). Its RP ID is its hostname.
+ * Wildcards are not supported on purpose.
  */
 export interface RpConfig {
   id: string;
@@ -12,48 +22,24 @@ export interface RpConfig {
   secureCookies: boolean;
 }
 
+function fromOrigin(origin: string): RpConfig {
+  const u = new URL(origin);
+  return { id: u.hostname, origin: u.origin, name: "Tandem", secureCookies: u.protocol === "https:" };
+}
+
 export function rpConfig(req?: Request): RpConfig {
-  const defaultId = process.env.TANDEM_RP_ID;
-  const defaultOrigin = process.env.TANDEM_RP_ORIGIN;
-  if (!defaultId || !defaultOrigin) throw new Error("TANDEM_RP_ID and TANDEM_RP_ORIGIN must be set");
+  const id = process.env.TANDEM_RP_ID;
+  const origin = process.env.TANDEM_RP_ORIGIN;
+  if (!id || !origin) throw new Error("TANDEM_RP_ID and TANDEM_RP_ORIGIN must be set");
+  const primary: RpConfig = { id, origin, name: "Tandem", secureCookies: origin.startsWith("https://") };
 
-  if (req) {
-    const originHeader = req.headers.get("origin");
-    const hostHeader = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-
-    if (originHeader) {
-      try {
-        const u = new URL(originHeader);
-        if (
-          u.hostname === defaultId ||
-          u.hostname.endsWith(".fly.dev") ||
-          u.hostname === "localhost"
-        ) {
-          return {
-            id: u.hostname,
-            origin: u.origin,
-            name: "Tandem",
-            secureCookies: u.protocol === "https:",
-          };
-        }
-      } catch {}
-    } else if (hostHeader) {
-      const hostname = hostHeader.split(":")[0];
-      if (
-        hostname === defaultId ||
-        hostname.endsWith(".fly.dev") ||
-        hostname === "localhost"
-      ) {
-        const proto = req.headers.get("x-forwarded-proto") ?? "https";
-        return {
-          id: hostname,
-          origin: `${proto}://${hostHeader}`,
-          name: "Tandem",
-          secureCookies: proto === "https",
-        };
-      }
-    }
+  const presented = req?.headers.get("origin");
+  if (presented && presented !== origin) {
+    const extra = (process.env.TANDEM_RP_EXTRA_ORIGINS ?? "")
+      .split(",")
+      .map((o) => o.trim())
+      .filter(Boolean);
+    if (extra.includes(presented)) return fromOrigin(presented);
   }
-
-  return { id: defaultId, origin: defaultOrigin, name: "Tandem", secureCookies: defaultOrigin.startsWith("https://") };
+  return primary;
 }
