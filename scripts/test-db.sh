@@ -22,6 +22,6 @@ scripts/dbmate.sh up >/dev/null
 echo "migrations: up/down/up ok ($n files)"
 
 # One session, so genesis.sql can reuse phase2.sql's helpers and roles.
-cat db/tests/phase2.sql db/tests/genesis.sql db/tests/merge_queue.sql | docker exec -i "$PG" psql -U owner -d tandem -X -q 2>&1 \
+cat db/tests/phase2.sql db/tests/genesis.sql db/tests/merge_queue.sql db/tests/upstream.sql | docker exec -i "$PG" psql -U owner -d tandem -X -q 2>&1 \
   | sed 's/^psql:<stdin>:[0-9]*: //; s/^NOTICE:  /  /'
 bash db/tests/lease_race.sh

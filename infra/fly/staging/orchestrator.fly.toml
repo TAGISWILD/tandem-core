@@ -1,4 +1,5 @@
-# Private, no inbound traffic yet. Secrets: DATABASE_URL, DATABASE_URL_DIRECT (Neon).
+# Private (Flycast): receives upstream webhooks via the edge. Secrets: DATABASE_URL
+# (Neon login tandem_orch), plus each upstream link's env:NAME_* credentials.
 #   fly deploy . -c infra/fly/staging/orchestrator.fly.toml
 app = "tandem-staging-orch"
 primary_region = "bom"
@@ -7,13 +8,13 @@ primary_region = "bom"
   dockerfile = "../../docker/rust.Dockerfile"
   build-target = "orchestrator"
 
-[[services]]
+[http_service]
   internal_port = 8070
-  protocol = "tcp"
+  force_https = false
   auto_stop_machines = "off"
   min_machines_running = 1
 
-  [[services.http_checks]]
+  [[http_service.checks]]
     interval = "15s"
     timeout = "2s"
     method = "GET"

@@ -11,6 +11,7 @@ map $host $tandem_web_upstream    { default "http://${TANDEM_WEB_UPSTREAM}"; }
 map $host $tandem_events_upstream { default "http://${TANDEM_EVENTS_UPSTREAM}"; }
 map $host $tandem_git_upstream    { default "http://${TANDEM_GIT_UPSTREAM}"; }
 map $host $tandem_mcp_upstream    { default "http://${TANDEM_MCP_UPSTREAM}"; }
+map $host $tandem_orch_upstream   { default "http://${TANDEM_ORCH_UPSTREAM}"; }
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -74,6 +75,16 @@ server {
     location /git/ {
         include /etc/nginx/snippets/deny-direct.conf;
         include /etc/nginx/snippets/git.conf;
+    }
+
+    # Upstream provider webhooks (PLAN.md §8). The orchestrator verifies the
+    # HMAC / token itself; GitHub caps payloads at 25 MB.
+    location /webhooks/ {
+        include /etc/nginx/snippets/deny-direct.conf;
+        include /etc/nginx/snippets/proxy-headers.conf;
+        proxy_set_header Connection "";
+        client_max_body_size 25m;
+        proxy_pass $tandem_orch_upstream;
     }
 
     location ~ ^/mcp(/|$) {

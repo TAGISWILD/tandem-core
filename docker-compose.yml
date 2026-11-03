@@ -21,6 +21,7 @@ services:
       TANDEM_EVENTS_UPSTREAM: events-gw:8080
       TANDEM_GIT_UPSTREAM: git-http:8081
       TANDEM_MCP_UPSTREAM: mcp:8090
+      TANDEM_ORCH_UPSTREAM: orchestrator:8070
 
   web:
     build: { context: ., dockerfile: apps/web/Dockerfile }
@@ -58,9 +59,13 @@ services:
       context: .
       dockerfile: infra/docker/node.Dockerfile
       args: { PKG: "@tandem/events-gw", ENTRY: services/events-gw/src/server.ts }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     environment:
       <<: *bootstrap-token
       PORT: "8080"
+      # Relay role: outbox reads + verifying per-user tickets (Phase 8).
+      DATABASE_URL: postgres://tandem_events:${TANDEM_RELAY_DB_PASSWORD}@postgres:5432/tandem?sslmode=disable
 
   git-http:
     build: { context: ., dockerfile: infra/docker/rust.Dockerfile, target: git-http }

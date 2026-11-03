@@ -1,6 +1,6 @@
 # Tandem — System Design, DevOps & AST/UI Implementation Plan
 
-Status: **Rev. 3.** Phases 0–3 and 6 are done (on `main`). The Phase 7 merge-queue verification gate is built on branch `phase-7`; see its status note below.
+Status: **Rev. 3.** Phases 0–4, 6 and 7 are on `main`. Phase 8 (upstream sync engine and the Mission Control dashboard) is built on branch `phase-8`; see its status note below.
 Rev. 2 changes: GitLab support and customer-repo sync (D7, §8.0), Firecracker/gVisor tiers (D6, §4.5), and `sand`/`rausch` adopted as public token names (D1, §3.2).
 Rev. 3 changes:
 - D1–D7 finalized.
@@ -234,6 +234,32 @@ See §3.5. Runs in the E2B sandbox as a required check before a branch can be pr
 See §8. GitHub ships first, then GitLab (cloud, then self-managed).
 
 **Exit:** a round-trip test on both providers. It promotes a milestone, takes an upstream hotfix inbound, and runs a loop-prevention check.
+
+**Status (2026-11-03): built.**
+
+*Upstream sync* (`services/orchestrator/src/upstream`, migration `…130000_upstream_sync`):
+- **`UpstreamProvider`** (§8.0): GitHub and GitLab behind one interface. GitHub uses an App JWT (RS256) to mint an installation token, then pull requests and check runs. GitLab uses an access token, merge requests on the URL-encoded project path, and commit statuses. Secrets are named by `credential_ref = env:NAME` and read from the environment; the database never holds them.
+- **Promoter:** a push to `refs/tandem/milestones/<name>` (humans only, enforced by pre-receive) queues a `promote` job for every link of the repo. The worker:
+  1. mints a credential
+  2. pushes to `tandem/<name>` upstream, passing the token through `GIT_CONFIG_*` env vars so it never appears in argv
+  3. opens or updates the PR/MR, or with `direct_ff` fast-forwards the target, never forced
+  4. posts the gates: `tandem/cinnabar-compliance` over the whole tree, and `tandem/merge-queue` from the queue's result for that commit
+- **Loop prevention:** the merge queue now always makes a merge commit, fast-forwards included, carrying `Tandem-Origin: <merge.queued seq>`. Inbound webhooks (`POST /webhooks/upstream/<link>`) are verified with an HMAC or token and deduplicated by delivery id. The worker then fetches into `refs/tandem/upstream/<link>/<branch>`:
+  - commits with the trailer count as ours, and provider merges whose parents are all known count as echoes; if nothing else remains, the push is ignored (`upstream.echo_ignored`)
+  - anything foreign goes through the normal merge queue as the `upstream-sync` service
+- **Tests:** `tests/upstream.rs` (8) runs against mock GitHub/GitLab APIs and real bare repos; the mock verifies the JWT with a key pair generated per run. `db/tests/upstream.sql` adds 12 assertions.
+- **Not exercised against real github.com / gitlab.com yet.** That needs a GitHub App installation and a GitLab token on a test repo.
+
+*Mission Control* (`apps/web/app/control`, `/login`):
+- **Data:** it seeds from `/api/dashboard/snapshot` (RLS-scoped), then stays live on `/api/events`.
+  - The browser gets a 60-second `ws_ticket` from `/api/dashboard/ticket` (same-origin only) and sends it in the WebSocket subprotocol, never the URL. The session cookie stays HttpOnly.
+- **Gateway changes (events-gw, Antigravity's service; changes are additive):**
+  - It verifies per-user tokens with `tandem_authenticate` (relay role) and pins each socket to its workspace, for both events and telemetry.
+  - It stamps telemetry with the sender's workspace, ignoring the payload's claim, and fans it out to `telemetry` subscribers, with a snapshot on subscribe. The bootstrap token stays an unscoped service identity.
+  - The daemon's CLI-session token is now accepted too; before this change only the bootstrap token was.
+- **Panels:** the task DAG (from `task.created.depends_on`, a new optional field), the CNP auction pipeline (CFP → Bidding → Awarded), fleet telemetry rings grouped Mac/Windows/Linux, the live merge queue and an activity feed. All built from `@tandem/cinnabar-ui` and passing the compliance gate.
+- **Tests:** `test/mission.test.ts` (6, reducer) and `test/dashboard-e2e.ts` (14, through the edge), plus `__tests__/scoping.test.ts` (3, gateway).
+- **Gap:** the CNP arbiter (`packages/arbiter`) emits only in-process today. Its host needs to append `task.*` / `cnp.*` events for live auctions. `scripts/dev/seed-mission-control.sh` and `scripts/dev/fake-fleet.ts` are dev fixtures.
 
 ### Phase 9 — Hardening
 Covers:

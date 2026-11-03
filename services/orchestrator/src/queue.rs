@@ -66,6 +66,7 @@ struct Job {
     sha: String,
     target_ref: String,
     principal_id: String,
+    queued_seq: Option<i64>,
 }
 
 enum Outcome {
@@ -113,7 +114,7 @@ async fn claim(pool: &Pool) -> anyhow::Result<Option<Job>> {
         .await?
         .query_opt(
             "SELECT id, workspace_id::text, workspace_slug, repo_id::text, repo_name, ref, sha, target_ref,
-                    principal_id::text FROM tandem_merge_claim()",
+                    principal_id::text, queued_seq FROM tandem_merge_claim()",
             &[],
         )
         .await?;
@@ -127,6 +128,7 @@ async fn claim(pool: &Pool) -> anyhow::Result<Option<Job>> {
         sha: r.get(6),
         target_ref: r.get(7),
         principal_id: r.get(8),
+        queued_seq: r.get(9),
     }))
 }
 
@@ -213,7 +215,9 @@ async fn process(cfg: &Config, pool: &Pool, job: &Job) -> anyhow::Result<Outcome
         ));
     }
 
-    // 2. 3-way merge.
+    // 2. 3-way merge. Even when a fast-forward is possible a merge commit is
+    // made, so every integrated change carries a `Tandem-Origin` trailer that
+    // upstream sync uses for loop prevention (PLAN.md §8).
     let (commit, fast_forward) = match &target {
         None => (job.sha.clone(), true),
         Some(t) if git.is_ancestor(&job.sha, t).await? => {
@@ -222,7 +226,10 @@ async fn process(cfg: &Config, pool: &Pool, job: &Job) -> anyhow::Result<Outcome
                 json!({ "stage": "merge", "noop": true, "merge_commit": t, "reason": "already contained in target" }),
             ));
         }
-        Some(t) if git.is_ancestor(t, &job.sha).await? => (job.sha.clone(), true),
+        Some(t) if git.is_ancestor(t, &job.sha).await? => {
+            let tree = git.ok(&["rev-parse", &format!("{}^{{tree}}", job.sha)]).await?;
+            (commit_merge(&git, &tree, t, job).await?, true)
+        }
         Some(t) => match merge_tree(&git, t, &job.sha).await? {
             Ok(tree) => (commit_merge(&git, &tree, t, job).await?, false),
             Err(paths) => {
@@ -328,11 +335,12 @@ async fn merge_tree(git: &Git, ours: &str, theirs: &str) -> anyhow::Result<Resul
 
 async fn commit_merge(git: &Git, tree: &str, target: &str, job: &Job) -> anyhow::Result<String> {
     let message = format!(
-        "Merge {} ({}) via Tandem merge queue\n\nTandem-Merge-Request: {}\nTandem-Principal: {}\n",
+        "Merge {} ({}) via Tandem merge queue\n\nTandem-Merge-Request: {}\nTandem-Principal: {}\nTandem-Origin: {}\n",
         job.git_ref,
         &job.sha[..12],
         job.id,
-        job.principal_id
+        job.principal_id,
+        job.queued_seq.unwrap_or(0)
     );
     let out = git
         .command()

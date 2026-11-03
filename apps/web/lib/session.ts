@@ -31,7 +31,16 @@ function readCookie(req: Request, name: string): string | undefined {
 }
 
 export async function getSession(req: Request): Promise<Session | undefined> {
-  const token = readCookie(req, cookieName());
+  return sessionForToken(readCookie(req, cookieName()));
+}
+
+/** For server components and pages, which have no Request object. */
+export async function getPageSession(): Promise<Session | undefined> {
+  const { cookies } = await import("next/headers");
+  return sessionForToken((await cookies()).get(cookieName())?.value);
+}
+
+async function sessionForToken(token: string | undefined): Promise<Session | undefined> {
   if (!token) return undefined;
   const rows = await tx(async (c) => {
     const r = await c.query("SELECT * FROM tandem_authenticate($1)", [sha256(token)]);

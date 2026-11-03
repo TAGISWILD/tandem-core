@@ -17,6 +17,7 @@ primary_region = "bom"
   TANDEM_EVENTS_UPSTREAM = "tandem-staging-events.flycast"
   TANDEM_GIT_UPSTREAM = "tandem-staging-git.flycast"
   TANDEM_MCP_UPSTREAM = "tandem-staging-mcp.flycast"
+  TANDEM_ORCH_UPSTREAM = "tandem-staging-orch.flycast"
 
 [http_service]
   internal_port = 8080

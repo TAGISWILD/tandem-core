@@ -4,7 +4,9 @@
  * Telemetry heartbeats stream exclusively as typed frames over /api/events.
  */
 
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import pg from "pg";
 import { OutboxConsumer } from "./outbox-consumer.ts";
 import { TelemetryStore } from "./telemetry-store.ts";
 import { EventsGateway } from "./gateway.ts";
@@ -29,8 +31,24 @@ const telemetryStore = new TelemetryStore({
 });
 
 // Initialize Gateway
+// Per-user tokens (dashboard ws_tickets, CLI sessions, agent tokens) are
+// verified with tandem_authenticate as the relay role, so each socket can be
+// pinned to its workspace.
+const dbUrl = process.env.TANDEM_EVENTS_DATABASE_URL ?? process.env.DATABASE_URL;
+const authPool = dbUrl ? new pg.Pool({ connectionString: dbUrl, max: 4 }) : undefined;
+
 const gateway = new EventsGateway(outbox, telemetryStore, {
   bootstrapToken: token,
+  authenticate: authPool
+    ? async (presented) => {
+        const { rows } = await authPool.query(
+          "SELECT principal_id::text, workspace_id::text, kind, scopes FROM tandem_authenticate($1)",
+          [createHash("sha256").update(presented).digest()],
+        );
+        const r = rows[0];
+        return r ? { kind: "principal", principalId: r.principal_id, workspaceId: r.workspace_id, tokenKind: r.kind, scopes: r.scopes } : null;
+      }
+    : undefined,
 });
 
 // HTTP Server: Health check and WebSocket upgrade endpoint
@@ -46,13 +64,14 @@ const server = createServer((req, res) => {
   res.writeHead(426, { "content-type": "text/plain" }).end("upgrade required\n");
 });
 
-server.on("upgrade", (req, socket, head) => {
+server.on("upgrade", async (req, socket, head) => {
   const path = new URL(req.url ?? "/", "http://internal").pathname;
-  if (path !== "/api/events" || !gateway.isAuthorized(req)) {
+  const identity = path === "/api/events" ? await gateway.authorize(req) : null;
+  if (!identity) {
     socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
     return;
   }
-  gateway.handleUpgrade(req, socket, head);
+  gateway.handleUpgrade(req, socket, head, identity);
 });
 
 // Start services

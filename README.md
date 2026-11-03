@@ -3,13 +3,13 @@
 Agent-native version control and swarm coordination. Deployed at tandem.ethiccode.in.
 The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
-**Status:** Phases 0–3 and 6 are done; Phase 7 (merge-queue verification gate) is built. See PLAN.md.
+**Status:** Phases 0–4, 6 and 7 are on main; Phase 8 (upstream sync + Mission Control) is built. See PLAN.md.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `apps/web` | Next.js control plane (`/`) |
+| `apps/web` | Next.js control plane: passkey login, `/cli/auth`, Mission Control at `/control` |
 | `apps/mcp` | MCP endpoint (`/mcp/`), Streamable HTTP |
 | `services/git-http` | Git Smart HTTP (`/git/`) in Rust: auth plus a bridge to `git http-backend` |
 | `services/orchestrator` | Merge-queue worker (compliance → AST merge → sandbox verify → advance), genesis |
@@ -65,6 +65,18 @@ Merge queue: agents push to `refs/tandem/agents/<id>/<task>`. The orchestrator g
 ```bash
 scripts/merge-queue-e2e.sh
 ```
+
+Mission Control is at `http://localhost:8787/control` (sign in with your passkey at `/login`). To see it populated locally, run the dev fixtures:
+
+```bash
+scripts/dev/seed-mission-control.sh
+```
+
+```bash
+node scripts/dev/fake-fleet.ts
+```
+
+Upstream sync: add an `upstream_link` row (provider, API base URL, git URL, `credential_ref = env:NAME`). Set `NAME_APP_ID`, `NAME_INSTALLATION_ID`, `NAME_PRIVATE_KEY` and `NAME_WEBHOOK_SECRET` for GitHub, or `NAME_TOKEN` and `NAME_WEBHOOK_SECRET` for GitLab, in the orchestrator's environment. Point the provider's push webhook at `/webhooks/upstream/<link id>`. A tag on `refs/tandem/milestones/<name>` then promotes upstream.
 
 Compliance gate:
 

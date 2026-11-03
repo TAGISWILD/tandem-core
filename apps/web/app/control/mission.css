@@ -1,0 +1,205 @@
+/* Mission Control layout. Cinnabar tokens only (PLAN.md §3.5). */
+
+.mc {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-4) var(--space-16);
+}
+
+.mc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.mc-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.mc-grid > * {
+  min-width: 0;
+}
+
+.mc-span-2 {
+  grid-column: span 2;
+}
+
+@media (max-width: 960px) {
+  .mc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mc-span-2 {
+    grid-column: auto;
+  }
+}
+
+/* Task DAG */
+.mc-dag {
+  overflow-x: auto;
+}
+.mc-edge {
+  fill: none;
+  stroke: var(--color-text-faint);
+  stroke-width: 2;
+}
+.mc-node rect {
+  fill: var(--color-bg);
+  stroke: var(--color-line);
+  stroke-width: 1;
+}
+.mc-node__title {
+  fill: var(--color-text);
+  font-size: var(--text-small-size);
+}
+.mc-node__stage {
+  fill: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono-size);
+}
+.mc-node--cfp rect,
+.mc-node--bidding rect {
+  stroke: var(--status-pending);
+}
+.mc-node--awarded rect,
+.mc-node--running rect {
+  stroke: var(--color-accent);
+}
+.mc-node--completed rect {
+  stroke: var(--status-success);
+}
+.mc-node--failed rect {
+  stroke: var(--status-failed);
+}
+
+/* Auctions */
+.mc-auctions,
+.mc-fleet,
+.mc-queue,
+.mc-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.mc-auction {
+  display: grid;
+  gap: var(--space-2);
+}
+.mc-auction__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.mc-auction__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-pipeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+}
+.mc-pipeline__step {
+  padding: var(--space-1) var(--space-2);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-faint);
+  font-size: var(--text-mono-size);
+  text-align: center;
+}
+.mc-pipeline__step--done {
+  color: var(--color-text);
+  border-color: var(--color-text-muted);
+}
+.mc-pipeline__step--current {
+  border-color: var(--color-accent);
+}
+
+/* Fleet */
+.mc-fleet__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+.mc-fleet__node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.mc-fleet__meta {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.mc-ring__track {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: 6;
+}
+.mc-ring__cpu,
+.mc-ring__mem {
+  fill: none;
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--dur-panel) var(--ease-standard);
+}
+.mc-ring__cpu {
+  stroke: var(--color-accent);
+}
+.mc-ring__mem {
+  stroke: var(--dataviz-series-3);
+}
+.mc-ring--hot .mc-ring__cpu {
+  stroke: var(--status-pending);
+}
+.mc-ring__label {
+  fill: var(--color-text);
+  font-size: var(--text-mono-size);
+  font-family: var(--font-mono);
+}
+
+/* Merge queue */
+.mc-queue__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+.mc-queue__main {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.mc-queue__who,
+.mc-queue__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Activity */
+.mc-feed__item {
+  display: grid;
+  gap: var(--space-1);
+}
+.mc-feed__type {
+  color: var(--color-text-muted);
+  font-size: var(--text-mono-size);
+}

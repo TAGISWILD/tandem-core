@@ -5,6 +5,8 @@
 
 export interface NodeTelemetryPayload {
   node_id: string;
+  /** Stamped by events-gw from the sender's credential; never trusted from clients. */
+  workspace_id?: string;
   timestamp: number;
   os: "darwin" | "linux" | "win32" | string;
   arch: "arm64" | "x64" | string;
@@ -48,6 +50,7 @@ export type RedisFlatTelemetry = Record<string, string>;
 export function flattenTelemetry(t: NodeTelemetryPayload): RedisFlatTelemetry {
   return {
     node_id: t.node_id,
+    workspace_id: t.workspace_id ?? "",
     timestamp: t.timestamp.toString(),
     os: t.os,
     arch: t.arch,
@@ -80,6 +83,7 @@ export function unflattenTelemetry(flat: RedisFlatTelemetry): NodeTelemetryPaylo
 
   return {
     node_id: flat.node_id,
+    workspace_id: flat.workspace_id || undefined,
     timestamp: parseInt(flat.timestamp, 10),
     os: flat.os,
     arch: flat.arch,

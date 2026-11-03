@@ -1,0 +1,239 @@
+// Mission Control state: a pure reducer over event envelopes and telemetry
+// frames, shared by the server snapshot and the live /api/events socket.
+// No React, no I/O, so it's unit-tested directly (test/mission.test.ts).
+
+/** Event types Mission Control reduces (lib/mission.ts). */
+export const MISSION_EVENT_TYPES = [
+  "task.created", "task.claimed", "task.completed", "task.failed",
+  "cnp.cfp_broadcast", "cnp.proposal_submitted", "cnp.contract_awarded", "cnp.contract_rejected",
+  "merge.queued", "merge.completed", "merge.rejected", "merge.conflict", "merge.failed",
+  "verification.started", "verification.passed", "verification.failed",
+  "compliance.violation", "upstream.promoted", "upstream.updated", "upstream.echo_ignored", "upstream.failed",
+];
+
+export type TaskStage = "pending" | "cfp" | "bidding" | "awarded" | "running" | "completed" | "failed";
+export type MergeStatus =
+  | "queued" | "running" | "merged" | "rejected_compliance" | "rejected_verify" | "conflict" | "failed" | "superseded";
+
+export interface Envelope {
+  seq: number | string;
+  stream: string;
+  type: string;
+  actor_id: string;
+  payload: Record<string, any>;
+  occurred_at: string;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  dependsOn: string[];
+  stage: TaskStage;
+  proposals: number;
+  winner?: string;
+  updatedAt: string;
+}
+
+export interface MergeItem {
+  id: number;
+  ref: string;
+  sha: string;
+  principalId: string;
+  status: MergeStatus;
+  violations: number;
+  detail?: string;
+  updatedAt: string;
+}
+
+export interface NodeView {
+  id: string;
+  os: string;
+  arch: string;
+  cpu: number;
+  memory: number;
+  gpu: number;
+  thermal: string;
+  agents: string[];
+  lastSeen: number;
+}
+
+export interface FeedItem {
+  seq: number;
+  type: string;
+  summary: string;
+  at: string;
+}
+
+export interface MissionState {
+  tasks: Record<string, Task>;
+  merges: Record<string, MergeItem>;
+  nodes: Record<string, NodeView>;
+  feed: FeedItem[];
+  lastSeq: number;
+}
+
+export const emptyState = (): MissionState => ({ tasks: {}, merges: {}, nodes: {}, feed: [], lastSeq: 0 });
+
+const FEED_LIMIT = 40;
+/** Nodes that stop heartbeating (TTL in events-gw is 10s) fade out. */
+export const NODE_STALE_MS = 15_000;
+
+const STAGE_ORDER: TaskStage[] = ["pending", "cfp", "bidding", "awarded", "running", "completed", "failed"];
+/** Events can arrive out of order across streams; a task never moves backwards. */
+function advance(t: Task, to: TaskStage): TaskStage {
+  if (t.stage === "completed" || t.stage === "failed") return t.stage;
+  return STAGE_ORDER.indexOf(to) > STAGE_ORDER.indexOf(t.stage) ? to : t.stage;
+}
+
+function task(s: MissionState, id: string, at: string): Task {
+  return (s.tasks[id] ??= { id, title: id, dependsOn: [], stage: "pending", proposals: 0, updatedAt: at });
+}
+
+function merge(s: MissionState, p: Record<string, any>, at: string): MergeItem | undefined {
+  const id = Number(p.merge_request_id);
+  if (!Number.isFinite(id)) return undefined;
+  return (s.merges[id] ??= {
+    id, ref: p.ref ?? "", sha: p.sha ?? "", principalId: p.principal_id ?? "", status: "queued", violations: 0, updatedAt: at,
+  });
+}
+
+const short = (sha: string) => (sha ?? "").slice(0, 7);
+const agentOf = (ref: string) => ref.replace(/^refs\/tandem\/agents\/[^/]+\//, "").replace(/^refs\/tandem\/upstream\/[^/]+\//, "upstream:");
+
+function summarize(e: Envelope): string {
+  const p = e.payload ?? {};
+  switch (e.type) {
+    case "task.created": return `task ${p.title ?? p.task_id} created`;
+    case "cnp.cfp_broadcast": return `call for proposals on ${p.task_id}`;
+    case "cnp.proposal_submitted": return `bid from ${p.node_id} on ${p.task_id}`;
+    case "cnp.contract_awarded": return `${p.task_id} awarded to ${p.node_id}`;
+    case "task.claimed": return `${p.task_id} started on ${p.node_id ?? "a node"}`;
+    case "task.completed": return `${p.task_id} completed`;
+    case "task.failed": return `${p.task_id} failed`;
+    case "verification.passed": return `sandbox passed ${short(p.sha)}`;
+    case "verification.started": return `verifying ${short(p.sha)}`;
+    case "merge.queued": return `${agentOf(p.ref)} queued ${short(p.sha)}`;
+    case "merge.completed": return `merged ${short(p.sha)} into main`;
+    case "merge.rejected": return `rejected ${short(p.sha)} (${String(p.status ?? "").replace("rejected_", "")})`;
+    case "merge.conflict": return `conflict on ${short(p.sha)}`;
+    case "compliance.violation": return `${p.violation?.rule} in ${p.violation?.file}:${p.violation?.line}`;
+    case "verification.failed": return `verification failed for ${short(p.sha)}`;
+    case "upstream.promoted": return `milestone ${p.milestone} promoted upstream`;
+    case "upstream.echo_ignored": return `upstream echo ignored`;
+    default: return e.type;
+  }
+}
+
+const MISSION_TYPES = new Set<string>(MISSION_EVENT_TYPES);
+
+export function applyEvent(s: MissionState, e: Envelope): MissionState {
+  // The live socket subscribes to "*"; anything Mission Control doesn't model
+  // (auth.*, git.ref.updated, ...) stays out of the feed.
+  if (!MISSION_TYPES.has(e.type)) return s;
+  const seq = Number(e.seq);
+  if (seq <= s.lastSeq && s.feed.some((f) => f.seq === seq)) return s; // replayed (snapshot + live overlap)
+  const p = e.payload ?? {};
+  const at = e.occurred_at;
+  switch (e.type) {
+    case "task.created": {
+      const t = task(s, p.task_id, at);
+      t.title = p.title ?? t.title;
+      t.dependsOn = Array.isArray(p.depends_on) ? p.depends_on : [];
+      t.updatedAt = at;
+      break;
+    }
+    case "cnp.cfp_broadcast": { const t = task(s, p.task_id, at); t.stage = advance(t, "cfp"); t.updatedAt = at; break; }
+    case "cnp.proposal_submitted": { const t = task(s, p.task_id, at); t.stage = advance(t, "bidding"); t.proposals += 1; t.updatedAt = at; break; }
+    case "cnp.contract_awarded": { const t = task(s, p.task_id, at); t.stage = advance(t, "awarded"); t.winner = p.node_id; t.updatedAt = at; break; }
+    case "task.claimed": { const t = task(s, p.task_id, at); t.stage = advance(t, "running"); t.winner ??= p.node_id; t.updatedAt = at; break; }
+    case "task.completed": { const t = task(s, p.task_id, at); t.stage = "completed"; t.updatedAt = at; break; }
+    case "task.failed": { const t = task(s, p.task_id, at); t.stage = "failed"; t.updatedAt = at; break; }
+    case "merge.queued": { const m = merge(s, p, at); if (m) { m.status = "queued"; m.updatedAt = at; } break; }
+    case "verification.started": { const m = merge(s, p, at); if (m && m.status === "queued") { m.status = "running"; m.updatedAt = at; } break; }
+    case "compliance.violation": { const m = merge(s, p, at); if (m) { m.violations += 1; m.updatedAt = at; } break; }
+    case "merge.completed":
+    case "merge.rejected":
+    case "merge.conflict": {
+      const m = merge(s, p, at);
+      if (m) {
+        m.status = (p.status as MergeStatus) ?? "failed";
+        const conflict = p.result?.conflicts?.[0]?.entity_key;
+        m.detail = e.type === "merge.conflict" && conflict ? conflict : p.result?.stage;
+        m.updatedAt = at;
+      }
+      break;
+    }
+  }
+  s.feed = [{ seq, type: e.type, summary: summarize(e), at }, ...s.feed].slice(0, FEED_LIMIT);
+  s.lastSeq = Math.max(s.lastSeq, seq);
+  return s;
+}
+
+/** Seeds merge items from merge_request rows (the snapshot API). */
+export function applyMergeRows(s: MissionState, rows: Array<Record<string, any>>): MissionState {
+  for (const r of rows) {
+    s.merges[r.id] = {
+      id: Number(r.id), ref: r.ref, sha: r.sha, principalId: r.principal_id, status: r.status,
+      violations: Number(r.violations ?? 0),
+      detail: r.result?.conflicts?.[0]?.entity_key ?? r.result?.stage,
+      updatedAt: r.finished_at ?? r.started_at ?? r.created_at,
+    };
+  }
+  return s;
+}
+
+export function applyTelemetry(s: MissionState, t: Record<string, any>, now = Date.now()): MissionState {
+  s.nodes[t.node_id] = {
+    id: t.node_id,
+    os: t.os,
+    arch: t.arch,
+    cpu: clampPct(t.cpu?.utilization_percent),
+    memory: clampPct(t.memory?.utilization_percent),
+    gpu: clampPct(t.accelerator?.gpu_utilization_percent),
+    thermal: t.thermals?.thermal_level ?? "nominal",
+    agents: t.active_agents ?? [],
+    lastSeen: now,
+  };
+  return s;
+}
+
+const clampPct = (n: unknown) => Math.max(0, Math.min(100, Number(n) || 0));
+
+export type Platform = "mac" | "windows" | "linux" | "other";
+export function platformOf(os: string): Platform {
+  if (os === "darwin") return "mac";
+  if (os === "win32") return "windows";
+  if (os === "linux") return "linux";
+  return "other";
+}
+
+export function liveNodes(s: MissionState, now = Date.now()): NodeView[] {
+  return Object.values(s.nodes)
+    .filter((n) => now - n.lastSeen < NODE_STALE_MS)
+    .sort((a, b) => platformOf(a.os).localeCompare(platformOf(b.os)) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Lays the task DAG out in columns by dependency depth (longest path from a
+ * root). Unknown dependencies are ignored, and cycles are broken, so a bad
+ * event can't hang the UI.
+ */
+export function layoutDag(tasks: Task[]): { columns: Task[][]; edges: Array<[string, string]> } {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const depth = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depthOf = (id: string): number => {
+    if (depth.has(id)) return depth.get(id)!;
+    if (visiting.has(id)) return 0; // cycle
+    visiting.add(id);
+    const deps = (byId.get(id)?.dependsOn ?? []).filter((d) => byId.has(d));
+    const d = deps.length ? Math.max(...deps.map(depthOf)) + 1 : 0;
+    visiting.delete(id);
+    depth.set(id, d);
+    return d;
+  };
+  const columns: Task[][] = [];
+  for (const t of [...tasks].sort((a, b) => a.id.localeCompare(b.id))) (columns[depthOf(t.id)] ??= []).push(t);
+  const edges: Array<[string, string]> = tasks.flatMap((t) => t.dependsOn.filter((d) => byId.has(d)).map((d) => [d, t.id] as [string, string]));
+  return { columns: columns.filter(Boolean), edges };
+}

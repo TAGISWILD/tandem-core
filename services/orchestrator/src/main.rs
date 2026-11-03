@@ -2,14 +2,16 @@
 //! sequential merge-queue worker (queue.rs, Phase 7) when DATABASE_URL is set.
 //! `orchestrator genesis` provisions the self-tracking workspace (PLAN.md §7).
 
-mod genesis;
-mod git;
-mod queue;
-mod sandbox;
+use orchestrator::{genesis, queue, upstream};
 
 use std::{env, net::SocketAddr};
 
-use axum::{Router, routing::get};
+use std::sync::Arc;
+
+use axum::{
+    Router,
+    routing::{get, post},
+};
 use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main]
@@ -25,19 +27,35 @@ async fn main() -> anyhow::Result<()> {
         None => {}
     }
 
+    let mut webhook_pool = None;
     match env::var("DATABASE_URL") {
         Ok(url) if env::var("TANDEM_MERGE_QUEUE").as_deref() != Ok("off") => {
-            let cfg = queue::Config::from_env(url)?;
+            let cfg = queue::Config::from_env(url.clone())?;
+            let upstream_cfg = upstream::Config {
+                repo_root: cfg.repo_root.clone(),
+                git_owner: cfg.git_owner,
+                poll: std::time::Duration::from_secs(1),
+            };
+            let pool = tandem_pg::pool(&url)?;
+            webhook_pool = Some(pool.clone());
             tokio::spawn(async move {
                 if let Err(err) = queue::run(cfg).await {
                     tracing::error!(error = %format!("{err:#}"), "merge queue worker stopped");
                 }
             });
+            tokio::spawn(async move {
+                if let Err(err) = upstream::run(upstream_cfg, pool).await {
+                    tracing::error!(error = %format!("{err:#}"), "upstream sync worker stopped");
+                }
+            });
         }
-        _ => tracing::warn!("merge queue disabled (no DATABASE_URL, or TANDEM_MERGE_QUEUE=off)"),
+        _ => tracing::warn!("merge queue and upstream sync disabled (no DATABASE_URL, or TANDEM_MERGE_QUEUE=off)"),
     }
 
-    let app = Router::new().route("/healthz", get(|| async { "ok" }));
+    let app = Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/webhooks/upstream/{link_id}", post(upstream::webhook))
+        .with_state(Arc::new(upstream::WebhookState { pool: webhook_pool }));
     let addr: SocketAddr = env::var("TANDEM_ORCH_ADDR")
         .unwrap_or_else(|_| "0.0.0.0:8070".into())
         .parse()?;

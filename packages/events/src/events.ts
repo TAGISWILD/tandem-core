@@ -112,6 +112,8 @@ export interface TaskCreatedPayload {
   description: string;
   base_commit: string;
   target_ref: string;
+  /** Tasks that must complete first: the edges of the swarm's task DAG. */
+  depends_on?: string[];
   requirements?: {
     required_capabilities?: string[];
     minimum_free_memory_bytes?: number;

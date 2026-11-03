@@ -4,11 +4,12 @@
  */
 
 import type { EventEnvelope } from "./events.ts";
+import type { NodeTelemetryPayload } from "./telemetry.ts";
 
 export const WS_SUBPROTOCOL = "tandem-v1";
 
 export type ClientOpcode = "SUBSCRIBE" | "UNSUBSCRIBE" | "PING" | "RESYNC" | "ACK";
-export type ServerOpcode = "EVENT" | "ACK" | "PONG" | "ERROR" | "RECONNECT_REQUIRED";
+export type ServerOpcode = "EVENT" | "ACK" | "PONG" | "ERROR" | "RECONNECT_REQUIRED" | "TELEMETRY";
 
 export interface ClientFrameBase {
   op: ClientOpcode;
@@ -111,9 +112,16 @@ export interface ServerReconnectRequiredFrame extends ServerFrameBase {
   reconnect_after_ms: number;
 }
 
+/** A node heartbeat, fanned out to `telemetry` / `telemetry:<node_id>` subscribers. */
+export interface ServerTelemetryFrame extends ServerFrameBase {
+  op: "TELEMETRY";
+  payload: NodeTelemetryPayload;
+}
+
 export type ServerFrame =
   | ServerEventFrame
   | ServerAckFrame
   | ServerPongFrame
   | ServerErrorFrame
-  | ServerReconnectRequiredFrame;
+  | ServerReconnectRequiredFrame
+  | ServerTelemetryFrame;

@@ -19,8 +19,21 @@ import { matchesAnyTopic } from "./topic-matcher.ts";
 import { TelemetryStore } from "./telemetry-store.ts";
 import { OutboxConsumer } from "./outbox-consumer.ts";
 
+/**
+ * Who a socket belongs to. `service` is the shared bootstrap token
+ * (Tandem's own services), which sees every workspace. `principal` is a
+ * per-user credential (a dashboard ws_ticket, a CLI session or an agent
+ * token) pinned to one workspace: it receives only that workspace's events
+ * and telemetry.
+ */
+export type GatewayIdentity =
+  | { kind: "service" }
+  | { kind: "principal"; principalId: string; workspaceId: string; tokenKind: string; scopes: string[] };
+
 export interface GatewayConfig {
   bootstrapToken: string;
+  /** Resolves a per-user token (tandem_authenticate). Absent = bootstrap-only. */
+  authenticate?: (token: string) => Promise<GatewayIdentity | null>;
   maxBufferSize?: number; // Maximum queued frames before backpressure drops client
   maxBufferBytes?: number; // Maximum queued payload bytes
 }
@@ -36,7 +49,11 @@ interface ConnectedClient {
   isDraining: boolean;
   isAlive: boolean;
   connectedAt: number;
+  identity: GatewayIdentity;
 }
+
+const SERVICE: GatewayIdentity = { kind: "service" };
+const TELEMETRY_TOPIC = "telemetry";
 
 export class EventsGateway extends EventEmitter {
   private readonly outbox: OutboxConsumer;
@@ -44,6 +61,7 @@ export class EventsGateway extends EventEmitter {
   private readonly wss: WebSocketServer;
   private readonly clients = new Map<string, ConnectedClient>();
   private readonly tokenDigest: Buffer;
+  private readonly authenticate?: GatewayConfig["authenticate"];
   private readonly maxBufferSize: number;
   private readonly maxBufferBytes: number;
   private heartbeatInterval: NodeJS.Timeout | null = null;
@@ -58,6 +76,7 @@ export class EventsGateway extends EventEmitter {
     this.outbox = outbox;
     this.telemetryStore = telemetryStore;
     this.tokenDigest = createHash("sha256").update(config.bootstrapToken).digest();
+    this.authenticate = config.authenticate;
     this.maxBufferSize = config.maxBufferSize ?? 512;
     this.maxBufferBytes = config.maxBufferBytes ?? 2 * 1024 * 1024; // 2MB
 
@@ -73,7 +92,7 @@ export class EventsGateway extends EventEmitter {
   }
 
   private setupWss(): void {
-    this.wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
+    this.wss.on("connection", (ws: WebSocket, _req: IncomingMessage, identity: GatewayIdentity = SERVICE) => {
       const clientId = `client_${Date.now()}_${++this.clientCounter}`;
       const client: ConnectedClient = {
         id: clientId,
@@ -86,6 +105,7 @@ export class EventsGateway extends EventEmitter {
         isDraining: false,
         isAlive: true,
         connectedAt: Date.now(),
+        identity,
       };
 
       this.clients.set(clientId, client);
@@ -101,13 +121,8 @@ export class EventsGateway extends EventEmitter {
           const frame = JSON.parse(text);
 
           // Support both typed event frames and RPC opcodes
-          if (frame.type === "node.telemetry" && frame.payload) {
-            await this.telemetryStore.recordTelemetry(frame.payload as NodeTelemetryPayload);
-            return;
-          }
-
-          if (frame.op === "TELEMETRY" && frame.payload) {
-            await this.telemetryStore.recordTelemetry(frame.payload as NodeTelemetryPayload);
+          if ((frame.type === "node.telemetry" || frame.op === "TELEMETRY") && frame.payload) {
+            await this.ingestTelemetry(client, frame.payload as NodeTelemetryPayload);
             return;
           }
 
@@ -149,6 +164,12 @@ export class EventsGateway extends EventEmitter {
         const { topics, since_seq } = frame.payload;
         for (const topic of topics) {
           client.topics.add(topic);
+        }
+        if (topics.some((t) => matchesAnyTopic(new Set([t]), `${TELEMETRY_TOPIC}:x`) || t === TELEMETRY_TOPIC)) {
+          // New telemetry subscribers get the current fleet right away.
+          for (const node of await this.telemetryStore.getActiveNodes()) {
+            if (this.canSeeTelemetry(client, node)) this.sendFrame(client, { op: "TELEMETRY", payload: node, timestamp: Date.now() });
+          }
         }
         this.sendFrame(client, {
           op: "ACK",
@@ -211,7 +232,7 @@ export class EventsGateway extends EventEmitter {
 
       case "TELEMETRY": {
         // Direct telemetry ingest from edge daemons
-        await this.telemetryStore.recordTelemetry(frame.payload);
+        await this.ingestTelemetry(client, frame.payload);
         break;
       }
 
@@ -223,6 +244,30 @@ export class EventsGateway extends EventEmitter {
   /**
    * Broadcast an event to all matching subscribed clients
    */
+  /**
+   * Records a node heartbeat and fans it out. A per-user sender's workspace
+   * is stamped on the payload (never trusted from the payload itself).
+   */
+  private async ingestTelemetry(client: ConnectedClient, payload: NodeTelemetryPayload): Promise<void> {
+    const node: NodeTelemetryPayload =
+      client.identity.kind === "principal" ? { ...payload, workspace_id: client.identity.workspaceId } : payload;
+    await this.telemetryStore.recordTelemetry(node);
+    this.broadcastTelemetry(node);
+  }
+
+  private canSeeTelemetry(client: ConnectedClient, node: NodeTelemetryPayload): boolean {
+    return client.identity.kind === "service" || node.workspace_id === client.identity.workspaceId;
+  }
+
+  broadcastTelemetry(node: NodeTelemetryPayload): void {
+    const topic = `${TELEMETRY_TOPIC}:${node.node_id}`;
+    for (const client of this.clients.values()) {
+      if ((client.topics.has(TELEMETRY_TOPIC) || matchesAnyTopic(client.topics, topic)) && this.canSeeTelemetry(client, node)) {
+        this.sendFrame(client, { op: "TELEMETRY", payload: node, timestamp: Date.now() });
+      }
+    }
+  }
+
   broadcastEvent(envelope: EventEnvelope): void {
     const topic = `${envelope.stream}:${envelope.type}`;
     const frame: ServerFrame = {
@@ -234,6 +279,8 @@ export class EventsGateway extends EventEmitter {
     };
 
     for (const client of this.clients.values()) {
+      // Tenant isolation: per-user sockets only ever see their own workspace.
+      if (client.identity.kind === "principal" && envelope.workspace_id !== client.identity.workspaceId) continue;
       if (matchesAnyTopic(client.topics, topic) || matchesAnyTopic(client.topics, envelope.stream)) {
         this.sendFrame(client, frame);
       }
@@ -322,7 +369,7 @@ export class EventsGateway extends EventEmitter {
    * 2. ?token=<token> URL query parameter
    * 3. Sec-WebSocket-Protocol: tandem-v1, token.<token>
    */
-  isAuthorized(req: IncomingMessage): boolean {
+  private presentedTokens(req: IncomingMessage): string[] {
     const presentedTokens: string[] = [];
 
     // 1. Authorization header: "Bearer <token>"
@@ -353,27 +400,41 @@ export class EventsGateway extends EventEmitter {
       }
     }
 
-    // Validate presented token against bootstrap token digest
-    for (const token of presentedTokens) {
-      if (!token) continue;
-      const presented = createHash("sha256").update(token).digest();
-      if (presented.length === this.tokenDigest.length && timingSafeEqual(presented, this.tokenDigest)) {
-        return true;
-      }
-      // Opaque tokens starting with tdm_ are also accepted if they match configured bearer token
-      if (token.startsWith("tdm_") || token.length >= 32) {
-        if (timingSafeEqual(presented, this.tokenDigest)) {
-          return true;
-        }
-      }
-    }
-
-    return false;
+    return presentedTokens.filter(Boolean);
   }
 
-  handleUpgrade(req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer): void {
+  private isBootstrap(token: string): boolean {
+    const presented = createHash("sha256").update(token).digest();
+    return presented.length === this.tokenDigest.length && timingSafeEqual(presented, this.tokenDigest);
+  }
+
+  /** Bootstrap-token check only (kept for callers that don't need identity). */
+  isAuthorized(req: IncomingMessage): boolean {
+    return this.presentedTokens(req).some((t) => this.isBootstrap(t));
+  }
+
+  /**
+   * Resolves the socket's identity: the bootstrap token -> service; otherwise a
+   * per-user token with `events:read` via `authenticate`. Browser web_session
+   * cookies are never accepted here; dashboards mint a short-lived ws_ticket.
+   */
+  async authorize(req: IncomingMessage): Promise<GatewayIdentity | null> {
+    const tokens = this.presentedTokens(req);
+    if (tokens.some((t) => this.isBootstrap(t))) return SERVICE;
+    if (!this.authenticate) return null;
+    for (const token of tokens) {
+      const id = await this.authenticate(token).catch((err: unknown) => {
+        console.warn("[EventsGateway] token verification failed:", err instanceof Error ? err.message : err);
+        return null;
+      });
+      if (id?.kind === "principal" && id.tokenKind !== "web_session" && id.scopes.includes("events:read")) return id;
+    }
+    return null;
+  }
+
+  handleUpgrade(req: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer, identity: GatewayIdentity = SERVICE): void {
     this.wss.handleUpgrade(req, socket, head, (ws) => {
-      this.wss.emit("connection", ws, req);
+      this.wss.emit("connection", ws, req, identity);
     });
   }
 
