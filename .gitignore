@@ -6,6 +6,8 @@
 
 # Node
 node_modules/
+dist/
+.tandem/
 .next/
 *.tsbuildinfo
 
