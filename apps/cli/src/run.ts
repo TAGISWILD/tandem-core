@@ -19,7 +19,7 @@
 
 import os from "node:os";
 import { spawn, execFile } from "node:child_process";
-import { api, resolveRepo, type Api } from "./watch.ts";
+import { api, resolveRepo, startHeartbeat, type Api } from "./watch.ts";
 
 export interface RunOptions {
   repo?: string;
@@ -150,6 +150,8 @@ export async function run(opts: RunOptions = {}): Promise<void> {
   const answering = agents.filter((a) => binForAgent(a));
   if (opts.mentions !== false && answering.length) log(`Answering @mentions of ${answering.join(", ")} in the channel. You get a notification when someone mentions you.`);
   let lastInbox = 0;
+  let busy: string | null = null;
+  if (!opts.once && !opts.dryRun) await startHeartbeat(client, repo, "run", () => busy);
 
   for (;;) {
     const { plans } = (await client.call("plans.ready", { repo }).catch((err) => {
@@ -174,6 +176,7 @@ export async function run(opts: RunOptions = {}): Promise<void> {
       const { claimed } = await client.call("plan.claim", { plan_id: plan.id, runner });
       if (!claimed) continue; // another machine got it first
       log(`▶ "${plan.title}" accepted. Starting ${runner}…`);
+      busy = `running "${plan.title}" with ${command.label}`;
 
       let stopped = false;
       const onSigint = () => {
@@ -198,6 +201,7 @@ export async function run(opts: RunOptions = {}): Promise<void> {
             : moved === 0
               ? "the agent ended without ticking any task; check its output, usually a permission it couldn't get"
               : `agent finished: ${done} of ${after!.size} tasks done`;
+      busy = null;
       await client.call("plan.run", { plan_id: plan.id, status: ok ? "finished" : "failed", note }).catch(() => {});
       log(`${ok ? "✓" : "✗"} "${plan.title}": ${note}`);
       if (stopped) process.exit(130);
@@ -229,7 +233,9 @@ export async function run(opts: RunOptions = {}): Promise<void> {
         const { claimed } = await client.call("mention.claim", { message_id: m.message_id, agent_id: m.agent_id, runner });
         if (!claimed) continue;
         log(`💬 ${m.author} mentioned ${m.agent_name}: "${m.body.slice(0, 80)}". Starting ${runner} to reply…`);
+        busy = `${m.agent_name} answering ${m.author}`;
         const code = await runChild(command.bin, command.args, root);
+        busy = null;
         log(`${code === 0 ? "✓" : "✗"} ${m.agent_name} ${code === 0 ? "replied" : `exited with code ${code}`}`);
       }
     }

@@ -161,6 +161,19 @@ const actions: Record<string, (who: Who, b: Body) => Promise<unknown>> = {
       return { messages: r.rows.map((m) => ({ ...m, id: Number(m.id) })) };
     }),
 
+  /** `tandem run` / `tandem watch` report this machine to Mission Control's Fleet. */
+  heartbeat: async (who, b) =>
+    as(who, async (c) => {
+      const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+      const agents = Array.isArray(b.agents) ? b.agents.filter((a) => typeof a === "string").map((a) => (a as string).slice(0, 40)).slice(0, 10) : [];
+      const mode = b.mode === "watch" ? "watch" : "run";
+      await c.query("SELECT tandem_machine_heartbeat($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", [
+        str(b, "machine_id", 64), str(b, "host", 80), str(b, "os", 20), str(b, "arch", 20),
+        num(b.cpu), num(b.memory), agents, mode, str(b, "repo", 63, false), str(b, "busy", 200, false),
+      ]);
+      return { ok: true };
+    }),
+
   "channel.read": async (who, b) =>
     as(who, async (c) => {
       const repo = await repoId(c, str(b, "repo", 63)!);

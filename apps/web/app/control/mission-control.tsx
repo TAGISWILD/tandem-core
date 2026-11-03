@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Avatar, Badge, Button, Card, EmptyState } from "@tandem/cinnabar-ui";
 import {
-  applyAuctionFrame, applyEvent, applyMergeRows, applyTelemetry, emptyState, isAuctionFrame, layoutDag, liveNodes, platformOf,
+  applyAuctionFrame, applyEvent, applyMachines, applyMergeRows, applyTelemetry, emptyState, isAuctionFrame, layoutDag, liveNodes, platformOf,
   type Envelope, type MergeItem, type MissionState, type NodeView, type Task, type TaskStage,
 } from "@/lib/mission";
 import { postJson } from "../post-json";
@@ -74,7 +74,19 @@ export function MissionControl({ principalId }: { principalId: string }) {
       }
       connect();
     })();
-    const timer = setInterval(() => tick((n) => n + 1), 5000); // node staleness
+    // CLI machines report every few seconds; poll them alongside node staleness.
+    const machines = async () => {
+      const r = await fetch("/api/dashboard/machines").catch(() => null);
+      if (r?.ok) {
+        const { machines: rows } = await r.json();
+        update((s) => applyMachines(s, rows));
+      }
+    };
+    void machines();
+    const timer = setInterval(() => {
+      tick((n) => n + 1);
+      void machines();
+    }, 5000);
     return () => {
       stopped.current = true;
       clearInterval(timer);
@@ -109,7 +121,7 @@ export function MissionControl({ principalId }: { principalId: string }) {
         </Card>
 
         <Card title="Fleet">
-          {nodes.length ? <Fleet nodes={nodes} /> : <EmptyState title="No laptops connected" body="Developer machines appear while their Tandem daemon is running." />}
+          {nodes.length ? <Fleet nodes={nodes} /> : <EmptyState title="No machines connected" body={<>Machines appear while <span className="mono">tandem run</span> or <span className="mono">tandem watch</span> is running in a repo.</>} />}
         </Card>
 
         <Card title="Merge queue" className="mc-span-2">
@@ -247,6 +259,7 @@ function Fleet({ nodes }: { nodes: NodeView[] }) {
               <span className="muted small">
                 {PLATFORM_LABEL[platformOf(n.os)]} · {n.arch} · CPU {Math.round(n.cpu)}% · RAM {Math.round(n.memory)}%
               </span>
+              {n.owner || n.doing ? <span className="muted small">{[n.owner, n.doing].filter(Boolean).join(" · ")}</span> : null}
               {n.agents.length ? <span className="muted small">{n.agents.join(", ")}</span> : null}
             </div>
           </li>

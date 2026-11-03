@@ -86,6 +86,79 @@ export async function resolveRepo(client: Api, cwd: string, explicit?: string): 
   throw new Error("this directory isn't a clone of a Tandem repository; pass --repo <name>");
 }
 
+// ── Fleet heartbeat ────────────────────────────────────────────────────
+
+let lastCpu = os.cpus().map((c) => c.times);
+
+/** CPU % since the previous sample, across all cores. */
+function cpuPercent(): number {
+  const now = os.cpus().map((c) => c.times);
+  let busy = 0;
+  let total = 0;
+  now.forEach((t, i) => {
+    const p = lastCpu[i] ?? t;
+    const idle = t.idle - p.idle;
+    const all = t.user + t.nice + t.sys + t.irq + t.idle - (p.user + p.nice + p.sys + p.irq + p.idle);
+    busy += all - idle;
+    total += all;
+  });
+  lastCpu = now;
+  return total > 0 ? Math.round((busy / total) * 100) : 0;
+}
+
+/** Memory in use %. macOS keeps freeable cache "used", so count free + inactive + speculative pages there. */
+function memoryPercent(): Promise<number> {
+  const fallback = Math.round((1 - os.freemem() / os.totalmem()) * 100);
+  if (process.platform !== "darwin") return Promise.resolve(fallback);
+  return new Promise((resolve) =>
+    execFile("vm_stat", (err, out) => {
+      if (err) return resolve(fallback);
+      const text = out.toString();
+      const size = Number(/page size of (\d+)/.exec(text)?.[1] ?? 4096);
+      const pages = (k: string) => Number(new RegExp(`${k}:\\s+(\\d+)`).exec(text)?.[1] ?? 0);
+      const free = (pages("Pages free") + pages("Pages inactive") + pages("Pages speculative")) * size;
+      resolve(Math.max(0, Math.min(100, Math.round((1 - free / os.totalmem()) * 100))));
+    }),
+  );
+}
+
+function onPath(bin: string): Promise<boolean> {
+  return new Promise((r) => execFile(process.platform === "win32" ? "where" : "which", [bin], (err) => r(!err)));
+}
+
+/**
+ * Reports this machine to Mission Control's Fleet every 5 s while `tandem
+ * run` or `tandem watch` is running: host, OS, CPU and memory use, which
+ * agents it can start, and what it's busy with.
+ */
+export async function startHeartbeat(client: Api, repo: string, mode: "run" | "watch", busy: () => string | null): Promise<() => void> {
+  const agents = [
+    ...((await onPath("claude")) ? ["Claude Code"] : []),
+    ...((await onPath("codex")) ? ["Codex"] : []),
+  ];
+  const machine = NativeKeyring.getDeviceId();
+  const host = os.hostname().replace(/\.local$/, "");
+  const beat = async () =>
+    client
+      .call("heartbeat", {
+        machine_id: machine,
+        host,
+        os: process.platform,
+        arch: process.arch,
+        cpu: cpuPercent(),
+        memory: await memoryPercent(),
+        agents,
+        mode,
+        repo,
+        busy: busy(),
+      })
+      .catch(() => {});
+  void beat();
+  const id = setInterval(beat, 5000);
+  id.unref?.();
+  return () => clearInterval(id);
+}
+
 // ── Scrubbing ──────────────────────────────────────────────────────────
 
 const SECRETS = [
@@ -248,6 +321,7 @@ export async function watch(opts: WatchOptions = {}): Promise<void> {
   const { repo, root, workspace } = await resolveRepo(client, process.cwd(), opts.repo);
   const realRoot = await fs.realpath(root).catch(() => root);
   log(`Sharing agent plans and progress for ${workspace}/${repo} (${realRoot})`);
+  if (!opts.once) await startHeartbeat(client, repo, "watch", () => null);
   log(opts.shareThinking ? "Reasoning summaries: shared when the log has them in plain text." : "Reasoning: not shared (add --share-thinking to share).");
 
   const tails = new Map<string, Tail>();

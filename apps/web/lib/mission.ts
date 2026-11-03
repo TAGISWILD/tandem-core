@@ -62,6 +62,9 @@ export interface NodeView {
   thermal: string;
   agents: string[];
   lastSeen: number;
+  /** From `tandem run` / `tandem watch`: whose machine, and what it's doing. */
+  owner?: string;
+  doing?: string;
 }
 
 export interface FeedItem {
@@ -230,6 +233,28 @@ export function applyTelemetry(s: MissionState, t: Record<string, any>, now = Da
     agents: t.active_agents ?? [],
     lastSeen: now,
   };
+  return s;
+}
+
+/** Machines reported by the CLI (GET /api/dashboard/machines). */
+export function applyMachines(s: MissionState, rows: Array<Record<string, any>>, now = Date.now()): MissionState {
+  for (const r of rows) {
+    const id = String(r.host);
+    const prev = s.nodes[id];
+    s.nodes[id] = {
+      id,
+      os: r.os,
+      arch: r.arch,
+      cpu: clampPct(r.cpu),
+      memory: clampPct(r.memory),
+      gpu: prev?.gpu ?? 0,
+      thermal: prev?.thermal ?? "nominal",
+      agents: r.agents ?? [],
+      lastSeen: now - Number(r.age_ms ?? 0),
+      owner: r.owner,
+      doing: r.busy ?? (r.mode === "watch" ? `sharing progress${r.repo ? ` in ${r.repo}` : ""}` : `on call${r.repo ? ` for ${r.repo}` : ""}`),
+    };
+  }
   return s;
 }
 

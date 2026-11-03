@@ -44,6 +44,12 @@ SELECT tandem_inbox_mark_read(:m2);
 SELECT pg_temp.ok((SELECT last_read_id FROM channel_read_state) = :m2, 'marking read moves the watermark');
 SELECT tandem_inbox_mark_read(:m1);
 SELECT pg_temp.ok((SELECT last_read_id FROM channel_read_state) = :m2, 'and never moves it back');
+-- Fleet heartbeats
+SELECT tandem_machine_heartbeat('mac-1234', 'Endurance', 'darwin', 'arm64', 31.5, 140, ARRAY['Claude Code'], 'run', 'app', NULL);
+SELECT tandem_machine_heartbeat('mac-1234', 'Endurance', 'darwin', 'arm64', 12, 40, ARRAY['Claude Code','Codex'], 'run', 'app', 'plan "v1"');
+SELECT pg_temp.ok((SELECT count(*) = 1 AND max(memory) = 40 AND max(busy) = 'plan "v1"' FROM machine_presence), 'a machine reports in and updates in place');
+SELECT pg_temp.expect_error($$SELECT tandem_machine_heartbeat('bad id!', 'h', 'darwin', 'arm64', 0, 0, '{}', 'run', NULL, NULL)$$, '23514');
+SELECT pg_temp.ok(true, 'machine ids are validated');
 RESET ROLE;
 \o
 \echo 'mentions.sql: all assertions passed'
