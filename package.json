@@ -14,6 +14,7 @@
     "stack:down": "docker compose down",
     "smoke": "bash scripts/smoke.sh",
     "tandem:bootstrap": "bash scripts/bootstrap.sh",
+    "tandem": "node apps/cli/src/bin/tandem.ts",
     "swarm:sim": "node --experimental-strip-types scripts/swarm-auction-simulation.ts"
   },
   "devDependencies": {
