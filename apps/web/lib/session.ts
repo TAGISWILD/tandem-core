@@ -95,3 +95,7 @@ export async function resolveWorkspace(
   if (!match) throw Object.assign(new Error("no workspace"), { noWorkspace: true });
   return { id: match.workspace_id, slug: match.slug };
 }
+
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set({ name: cookieName(), value: "", httpOnly: true, secure: rpConfig().secureCookies, sameSite: "lax", path: "/", maxAge: 0 });
+}

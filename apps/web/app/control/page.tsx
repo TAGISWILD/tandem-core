@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { getPageSession } from "@/lib/session";
+import { onboarding, requirePageSession } from "@/lib/app";
+import { AppShell } from "../app-shell";
+import { TourChecklist } from "../welcome/checklist";
 import { MissionControl } from "./mission-control";
 import "./mission.css";
 
@@ -9,7 +10,12 @@ export const dynamic = "force-dynamic";
 
 /** Swarm Mission Control: tasks and auctions, the fleet, and the merge queue, live. */
 export default async function ControlPage() {
-  const session = await getPageSession();
-  if (!session) redirect("/login?next=/control");
-  return <MissionControl principalId={session.principalId} />;
+  const session = await requirePageSession("/control");
+  const tour = await onboarding(session);
+  return (
+    <AppShell session={session} active="control">
+      {!tour.dismissed && tour.done < tour.total ? <TourChecklist tour={tour} /> : null}
+      <MissionControl principalId={session.principalId} />
+    </AppShell>
+  );
 }

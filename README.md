@@ -9,7 +9,7 @@ The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
 | Path | What |
 |---|---|
-| `apps/web` | Next.js control plane: Continue with GitHub (+ optional passkeys), `/cli/auth`, `/install.ps1` and `/install.sh`, Mission Control at `/control` |
+| `apps/web` | Next.js control plane: Continue with GitHub (+ optional passkeys), the getting-started tour (`/welcome`), repositories, agents, members and invites, settings, `/cli/auth`, `/install.ps1` and `/install.sh`, Mission Control at `/control` |
 | `apps/mcp` | MCP endpoint (`/mcp/`), Streamable HTTP |
 | `services/git-http` | Git Smart HTTP (`/git/`) in Rust: auth plus a bridge to `git http-backend` |
 | `services/orchestrator` | Merge-queue worker (compliance → AST merge → sandbox verify → advance), genesis |
@@ -111,6 +111,8 @@ docker compose exec git-http entrypoint init-repo <workspace>/<repo>
 git-http and mcp take per-user tokens: a CLI session from `tandem login`, or a token from `tandem_issue_token()`. Git sends the token as the HTTP Basic password; MCP takes it as `Authorization: Bearer`.
 
 ## Accounts and the CLI installer
+
+New accounts land on `/welcome`, a five-step tour: create a repository, install the CLI, push a first commit, connect an agent, invite the team. Progress is read from what exists (repos, CLI sessions or access tokens, pushes, agents, invites), so it can't drift; Mission Control shows a checklist until it's done or hidden. Repositories created in the app are registered in the database and created on disk by git-http the first time they're used.
 
 People sign in with GitHub; a passkey can be added afterwards for faster sign-in (`/register` while signed in). The first GitHub sign-in creates the account and a personal workspace named after the GitHub login. An invite link (`/register?invite=…`) joins that workspace instead.
 

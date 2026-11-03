@@ -61,7 +61,7 @@ export async function GET(req: Request): Promise<Response> {
           inviteHash,
           trip.link_principal,
         ])
-      ).rows[0] as { principal_id: string; workspace_slug: string | null };
+      ).rows[0] as { principal_id: string; created: boolean; workspace_slug: string | null };
       const wanted = intent!.kind === "cli" ? (intent!.cli.workspace ?? who.workspace_slug ?? undefined) : (who.workspace_slug ?? undefined);
       const workspace = await resolveWorkspace(c, who.principal_id, wanted).catch(() => {
         throw new HttpError(403, "no_workspace", "you are not a member of that workspace");
@@ -69,7 +69,8 @@ export async function GET(req: Request): Promise<Response> {
 
       if (intent!.kind === "web") {
         const token = await issueWebSession(c, who.principal_id, workspace.id, null);
-        const out = NextResponse.redirect(new URL(intent!.next, rpConfig().origin), 303);
+        // A brand-new account starts with the getting-started tour.
+        const out = NextResponse.redirect(new URL(who.created ? "/welcome" : intent!.next, rpConfig().origin), 303);
         setSessionCookie(out, token);
         return out;
       }

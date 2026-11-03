@@ -203,3 +203,8 @@
   color: var(--color-text-muted);
   font-size: var(--text-mono-size);
 }
+
+/* Inside the app shell, which already pads and centres the page. */
+.app-main .mc {
+  padding: 0;
+}

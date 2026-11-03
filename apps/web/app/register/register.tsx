@@ -39,8 +39,8 @@ export function Register({ initialInvite, mode }: { initialInvite: string; mode:
           You are signed in to <span className="mono">{status.workspace}</span>. To use the CLI, run{" "}
           <span className="mono">tandem login</span>.
         </p>
-        <a className="cn-button cn-button--secondary cn-button--md" href="/control">
-          Open Mission Control
+        <a className="cn-button cn-button--secondary cn-button--md" href={mode === "add" ? "/settings" : "/welcome"}>
+          {mode === "add" ? "Back to settings" : "Get started"}
         </a>
       </Card>
     );

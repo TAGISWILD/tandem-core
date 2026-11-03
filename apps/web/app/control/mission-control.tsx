@@ -88,7 +88,7 @@ export function MissionControl({ principalId }: { principalId: string }) {
   const nodes = liveNodes(state);
 
   return (
-    <main className="mc">
+    <div className="mc">
       <header className="mc-header">
         <div>
           <h1 className="title">
@@ -131,7 +131,7 @@ export function MissionControl({ principalId }: { principalId: string }) {
           )}
         </Card>
       </div>
-    </main>
+    </div>
   );
 }
 
