@@ -191,7 +191,7 @@ export async function redeemCliCode(
 }
 
 export async function runLoopbackAuth(options: LoopbackAuthOptions = {}): Promise<StoredToken> {
-  const authHost = options.authHost ?? process.env.TANDEM_AUTH_HOST ?? "tandem.ethiccode.in";
+  const authHost = options.authHost ?? process.env.TANDEM_AUTH_HOST ?? "tandem-staging.ethiccode.in";
   const apiHost = options.apiHost ?? process.env.TANDEM_API_HOST ?? authHost;
   const timeoutMs = options.timeoutMs ?? 120000; // 2 minutes
 

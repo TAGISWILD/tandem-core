@@ -7,13 +7,16 @@ import { runLoopbackAuth } from "./auth-loopback.ts";
 import { WorktreeManager } from "@tandem/worktree";
 import { safeGit } from "@tandem/worktree";
 
-export async function loginCommand(): Promise<void> {
+export async function loginCommand(args: string[] = []): Promise<void> {
+  const hostIdx = args.indexOf("--host");
+  const authHost = hostIdx !== -1 && args[hostIdx + 1] ? args[hostIdx + 1] : undefined;
+
   console.log("══════════════════════════════════════════════════════════");
   console.log("  Tandem CLI — WebAuthn Authentication Flow");
   console.log("══════════════════════════════════════════════════════════");
 
   try {
-    const creds = await runLoopbackAuth();
+    const creds = await runLoopbackAuth({ authHost });
     await NativeKeyring.saveCredentials(creds);
 
     console.log("✓ Authentication successful!");

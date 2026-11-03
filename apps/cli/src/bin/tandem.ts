@@ -27,7 +27,7 @@ async function main() {
 
   switch (command) {
     case "login":
-      await loginCommand();
+      await loginCommand(args.slice(1));
       break;
     case "logout":
       await logoutCommand();
