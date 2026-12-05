@@ -9,6 +9,7 @@ The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
 
 | Path | What |
 |---|---|
+| `apps/parallax-control` | Optional local prototype: fixed-profile agent queue + Parallax HTTP handoffs; see [setup and limits](apps/parallax-control/README.md) |
 | `apps/web` | Next.js control plane: passkey login, `/cli/auth`, Mission Control at `/control` |
 | `apps/mcp` | MCP endpoint (`/mcp/`), Streamable HTTP |
 | `services/git-http` | Git Smart HTTP (`/git/`) in Rust: auth plus a bridge to `git http-backend` |
