@@ -17,8 +17,9 @@ Mission Control, daemon tunnels or production deployment. No PRISM dependency.
   Raw stdout/stderr is neither stored nor sent to the browser.
 - Idempotent submission keys; conflicting reuse is rejected. On restart, pending
   jobs become interrupted and are never automatically replayed.
-- Metadata-only list; an explicit terminal-job action clears retained prompt and
-  its digest. Old backups and WAL residue remain outside forensic erasure claims.
+- Metadata-only list. Terminal jobs automatically clear their prompt; an explicit
+  Forget request action clears the retained idempotency fingerprint too. Old
+  backups and WAL residue remain outside forensic erasure claims.
 - Fixed local Parallax backend registry. Inspect status, read/preview approved
   understanding and explicitly take ownership as Tandem. Credentials remain in
   the backend. No automatic context forwarding to any model.
@@ -89,11 +90,17 @@ closed. Graceful SIGINT/SIGTERM terminates the active process group and releases
 the lock. A hard crash may leave a stale lock and orphan descendants. Inspect the
 recorded controller PID and your job processes, terminate/verify those first,
 then remove the stale lock manually. There is no automatic lock stealing, process
-reattachment or job replay. A malicious executable can escape its process group.
+reattachment or job replay. Profiles must run in the foreground and wait for their descendants. A natural
+leader exit does not trigger another group signal because a reaped process-group
+ID can be reused; daemonized descendants can survive. A malicious executable can
+also escape its process group. Success means the foreground command exited zero,
+not proof of model task correctness or descendant cleanup.
 Windows process-tree supervision is explicitly unsupported in this prototype.
 
-Prompts are retained privately until explicitly forgotten; terminal job metadata
-stays. Queue limit is 32 outstanding jobs, prompt limit 24 KiB, visible history
+Prompts are retained privately while queued/running, then cleared automatically
+on success, failure, cancellation or interrupted recovery. Terminal metadata and
+an idempotency fingerprint stay until the explicit Forget request action clears
+the fingerprint. Queue limit is 32 outstanding jobs, prompt limit 24 KiB, visible history
 100, output threshold 1 MiB, runtime 0.1 seconds to 30 minutes. The private queue
 is local filesystem SQLite, not the distributed queue. Multiple isolated workers,
 worktree provisioning, structured completion/save from a model, artifact review,
@@ -102,3 +109,10 @@ merge or production rollout is part of this app.
 
 Run `node --test apps/parallax-control/test/*.test.mjs` for real process and wire
 boundary tests. Parallax is not imported: protocol failures remain explicit.
+
+Login has no rate limiter; the local boundary requires a strong random token.
+Queue schema version 1 is explicit; unknown newer schemas fail closed.
+
+If process-group signalling is refused, supervision attempts the owned leader
+directly. If that also fails the job reports `stop_failed` and keeps the worker
+occupied until the process actually closes; inspect processes manually.

@@ -54,7 +54,7 @@ async function snapshot() {
       const button = document.createElement("button");
       button.className = "secondary";
       const active = ["queued", "starting", "running"].includes(job.state);
-      button.textContent = active ? "Cancel" : "Forget prompt";
+      button.textContent = active ? "Cancel" : "Forget request";
       button.onclick = () =>
         action(async () => {
           await api(active ? "/api/cancel" : "/api/forget", { id: job.id });

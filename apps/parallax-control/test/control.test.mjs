@@ -55,6 +55,10 @@ test("prompt is stdin data; output is not persisted; credentials do not enter th
     JSON.parse(readFileSync(path.join(root, "received.json"), "utf8")),
     { s: prompt },
   );
+  assert.equal(
+    q.db.prepare("SELECT prompt FROM job WHERE id=?").get(id).prompt,
+    "",
+  );
   assert(!JSON.stringify(q.list()).includes(prompt));
   assert(
     !readFileSync(path.join(root, "jobs.sqlite")).includes(
@@ -258,4 +262,17 @@ test("proxy reaches only a configured loopback backend; backend credential stays
       ),
     /loopback/,
   );
+});
+
+test("normal foreground completion never signals a reaped process group", async (t) => {
+  const { q } = fixture(t);
+  const signals = [];
+  q.signal = (_child, signal) => signals.push(signal);
+  const { id } = q.enqueue({
+    profile: "probe",
+    prompt: "x",
+    request_id: "request_0000000008",
+  });
+  assert.equal((await until(q, id, ["succeeded"])).state, "succeeded");
+  assert.deepEqual(signals, []);
 });

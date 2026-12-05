@@ -67,9 +67,13 @@ export class Queue {
     try {
       this.db = new DatabaseSync(database);
       chmodSync(database, 0o600);
-      this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000;
+      const version = this.db.prepare("PRAGMA user_version").get().user_version;
+      if (version !== 0 && version !== 1)
+        throw new Error("Unsupported queue version");
+      this.db
+        .exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000; PRAGMA secure_delete=ON; PRAGMA user_version=1;
       CREATE TABLE IF NOT EXISTS job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT);
-      UPDATE job SET state='interrupted', ended=datetime('now'), reason='controller_restarted' WHERE state IN ('queued','starting','running');`);
+      UPDATE job SET state='interrupted', prompt='', ended=datetime('now'), reason='controller_restarted' WHERE state IN ('queued','starting','running');`);
     } catch (error) {
       closeSync(this.lease);
       unlinkSync(this.leasePath);
@@ -138,15 +142,45 @@ export class Queue {
     try {
       if (child.pid) process.kill(-child.pid, signal);
     } catch (e) {
-      if (e.code !== "ESRCH") throw e;
+      if (e.code === "ESRCH") return;
+      // Group signaling can be refused by the OS. Stop the owned leader when
+      // possible, and never crash the controller or claim termination early.
+      try {
+        child.kill(signal);
+      } catch {
+        if (this.active?.child === child) {
+          this.active.reason = "stop_failed";
+          try {
+            this.db
+              .prepare("UPDATE job SET reason='stop_failed' WHERE id=?")
+              .run(this.active.id);
+          } catch {
+            console.error(
+              "Active job could not be signalled; inspect local processes.",
+            );
+          }
+        }
+        // Keep the worker occupied until the process actually closes.
+      }
     }
   }
   stopActive(reason) {
-    if (!this.active) return;
+    if (!this.active || this.active.reason !== null) return;
+    if (
+      this.active.child.exitCode !== null ||
+      this.active.child.signalCode !== null
+    )
+      return;
     this.active.reason ??= reason;
     this.signal(this.active.child, "SIGTERM");
-    this.active.force ??= setTimeout(() => {
-      if (this.active) this.signal(this.active.child, "SIGKILL");
+    const active = this.active;
+    active.force ??= setTimeout(() => {
+      if (
+        this.active === active &&
+        active.child.exitCode === null &&
+        active.child.signalCode === null
+      )
+        this.signal(active.child, "SIGKILL");
     }, 1500).unref();
   }
   cancel(id) {
@@ -225,12 +259,18 @@ export class Queue {
       child.on("error", () => {
         active.reason ??= "spawn_failed";
       });
+      child.on("exit", () => {
+        // Output is discarded. Do not let daemonized descendants holding these
+        // pipes keep the queue stuck after the foreground leader is reaped.
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.stdin.destroy();
+      });
       child.on("close", (code) => {
         clearTimeout(active.timer);
         clearTimeout(active.force);
-        // Reap descendants left in this process group. This is supervision,
-        // not an OS sandbox: an executable can deliberately escape its group.
-        this.signal(child, "SIGKILL");
+        // Never signal a reaped leader's group: its numeric ID may be reused.
+        // Profiles must stay in the foreground and wait for their descendants.
         const state =
           active.reason === "cancelled"
             ? "cancelled"
@@ -239,7 +279,7 @@ export class Queue {
               : "failed";
         this.db
           .prepare(
-            "UPDATE job SET state=?,ended=?,exit_code=?,reason=? WHERE id=?",
+            "UPDATE job SET state=?,prompt='',ended=?,exit_code=?,reason=? WHERE id=?",
           )
           .run(state, new Date().toISOString(), code, active.reason, job.id);
         this.active = null;
@@ -253,7 +293,7 @@ export class Queue {
     } catch {
       this.db
         .prepare(
-          "UPDATE job SET state='failed',reason='profile_or_spawn_unavailable',ended=? WHERE id=?",
+          "UPDATE job SET state='failed',prompt='',reason='profile_or_spawn_unavailable',ended=? WHERE id=?",
         )
         .run(new Date().toISOString(), job.id);
       this.active = null;
