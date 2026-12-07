@@ -1,5 +1,7 @@
 # Tandem — System Design, DevOps & AST/UI Implementation Plan
 
+> Historical standalone Tandem design. For current ownership, integrated Parallax capabilities and release gates, see [Parallax integration](parallax/INTEGRATION.md).
+
 Status: **Rev. 3.** Phases 0–4, 6 and 7 are on `main`. Phase 8 (upstream sync engine and the Mission Control dashboard) is built on branch `phase-8`; see its status note below.
 Rev. 2 changes: GitLab support and customer-repo sync (D7, §8.0), Firecracker/gVisor tiers (D6, §4.5), and `sand`/`rausch` adopted as public token names (D1, §3.2).
 Rev. 3 changes:

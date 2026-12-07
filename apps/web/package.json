@@ -6,14 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:parallax-feed": "node --test test/parallax-feed.test.ts",
+    "bench:parallax-feed": "node test/parallax-feed-bench.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",
     "@simplewebauthn/server": "14.0.3",
     "@tandem/cinnabar-tokens": "workspace:*",
     "@tandem/cinnabar-ui": "workspace:*",
-    "next": "16.4.2",
+    "next": "16.4.5",
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"

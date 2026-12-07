@@ -1,16 +1,25 @@
-# tandem-core
+# Tandem — Parallax coordination backend
 
-Agent-native version control and swarm coordination. Deployed at tandem.ethiccode.in.
-The architecture and phase plan are in [docs/PLAN.md](docs/PLAN.md).
+Tandem is the orchestration and team-publication backend within the Parallax
+project. It stays in this repository as a separately deployable service. Parallax
+owns local memory, authored understanding, handoff ownership and the sync client;
+Tandem owns authenticated team projections, durable publication sync, advisory
+presence, local agent process supervision and the existing Git/merge services.
+Neither component depends on PRISM at runtime.
 
-**Status:** Phases 0–4, 6 and 7 are on main; Phase 8 (upstream sync + Mission Control) is built. See PLAN.md.
+Start with [Parallax integration and release status](docs/parallax/INTEGRATION.md).
+It distinguishes integrated source, local validation and outstanding release
+gates. The [original architecture plan](docs/PLAN.md) is historical background,
+not a current deployment or completion claim.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `apps/parallax-control` | Optional local prototype: fixed-profile agent queue + Parallax HTTP handoffs; see [setup and limits](apps/parallax-control/README.md) |
+| `apps/parallax-control` | Private loopback controller: fixed-profile agent queue and explicit Parallax handoffs; see [setup and limits](apps/parallax-control/README.md) |
 | `apps/web` | Next.js control plane: passkey login, `/cli/auth`, Mission Control at `/control` |
+| `apps/web/app/api/parallax/v1` | Team publication, current viewer projections, replay-safe writes, feed/snapshot and advisory claims |
+| `contracts/parallax` | Pinned upstream sync records and import provenance |
 | `apps/mcp` | MCP endpoint (`/mcp/`), Streamable HTTP |
 | `services/git-http` | Git Smart HTTP (`/git/`) in Rust: auth plus a bridge to `git http-backend` |
 | `services/orchestrator` | Merge-queue worker (compliance → AST merge → sandbox verify → advance), genesis |

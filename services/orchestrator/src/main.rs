@@ -2,7 +2,7 @@
 //! sequential merge-queue worker (queue.rs, Phase 7) when DATABASE_URL is set.
 //! `orchestrator genesis` provisions the self-tracking workspace (PLAN.md §7).
 
-use orchestrator::{genesis, queue, upstream};
+use orchestrator::{genesis, parallax_maintenance, queue, upstream};
 
 use std::{env, net::SocketAddr};
 
@@ -28,15 +28,20 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let mut webhook_pool = None;
-    match env::var("DATABASE_URL") {
-        Ok(url) if env::var("TANDEM_MERGE_QUEUE").as_deref() != Ok("off") => {
+    let database_url = env::var("DATABASE_URL");
+    let database_pool = database_url.as_ref().ok().map(|url| tandem_pg::pool(url)).transpose()?;
+    if let Some(pool) = database_pool.clone() {
+        tokio::spawn(parallax_maintenance::run(pool));
+    }
+
+    match (database_url, database_pool) {
+        (Ok(url), Some(pool)) if env::var("TANDEM_MERGE_QUEUE").as_deref() != Ok("off") => {
             let cfg = queue::Config::from_env(url.clone())?;
             let upstream_cfg = upstream::Config {
                 repo_root: cfg.repo_root.clone(),
                 git_owner: cfg.git_owner,
                 poll: std::time::Duration::from_secs(1),
             };
-            let pool = tandem_pg::pool(&url)?;
             webhook_pool = Some(pool.clone());
             tokio::spawn(async move {
                 if let Err(err) = queue::run(cfg).await {

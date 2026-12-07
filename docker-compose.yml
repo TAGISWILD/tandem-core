@@ -29,6 +29,7 @@ services:
       migrate: { condition: service_completed_successfully }
     environment:
       DATABASE_URL: postgres://tandem_web:${TANDEM_WEB_DB_PASSWORD:?set TANDEM_WEB_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
+      TANDEM_PARALLAX_CURSOR_KEY: "${TANDEM_PARALLAX_CURSOR_KEY:-}"
       TANDEM_RP_ID: localhost
       TANDEM_RP_ORIGIN: http://localhost:${TANDEM_EDGE_PORT:-8787}
 
@@ -52,6 +53,7 @@ services:
     environment:
       DATABASE_URL: postgres://tandem_mcp:${TANDEM_MCP_DB_PASSWORD:?set TANDEM_MCP_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
       PORT: "8090"
+      TANDEM_PARALLAX_WEB_ORIGIN: http://web:3000
 
   # Owned by Antigravity (PLAN.md §9).
   events-gw:

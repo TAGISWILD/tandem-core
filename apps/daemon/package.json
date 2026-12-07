@@ -22,11 +22,11 @@
     "test": "node --test --experimental-strip-types src/__tests__/daemon.test.ts"
   },
   "dependencies": {
-    "@tandem/arbiter": "workspace:*",
     "@ethiccode/tandem": "workspace:*",
+    "@tandem/arbiter": "workspace:*",
     "@tandem/events": "workspace:*",
     "@tandem/worktree": "workspace:*",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

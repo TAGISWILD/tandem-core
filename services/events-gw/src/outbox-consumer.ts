@@ -12,6 +12,8 @@ const { Pool: PgPool } = pkg;
 import { Redis } from "ioredis";
 import type { EventEnvelope } from "@tandem/events";
 
+type OutboxEnvelope = Omit<EventEnvelope, "type"> & { type: EventEnvelope["type"] | "parallax.wake" };
+
 export interface OutboxConsumerConfig {
   databaseUrl?: string;
   redisUrl?: string;
@@ -195,7 +197,7 @@ export class OutboxConsumer extends EventEmitter {
       this.currentDelayMs = this.pollIntervalMs;
 
       for (const row of res.rows) {
-        const envelope: EventEnvelope = {
+        const envelope: OutboxEnvelope = {
           workspace_id: row.workspace_id,
           seq: Number(row.seq),
           stream: row.stream,
@@ -245,7 +247,9 @@ export class OutboxConsumer extends EventEmitter {
   /**
    * Broadcasts an event to Redis Stream, Redis Pub/Sub, and local in-memory listeners
    */
-  async dispatchEnvelope(envelope: EventEnvelope): Promise<void> {
+  async dispatchEnvelope(envelope: OutboxEnvelope): Promise<void> {
+    // The dedicated Parallax gateway observes this outbox stream internally.
+    if (envelope.type === "parallax.wake") return;
     const serialized = JSON.stringify(envelope);
 
     // 1. Emit locally for immediate WebSocket delivery in this process
