@@ -1,0 +1,11 @@
+[Unit]
+Description=Take a local Tandem logical snapshot every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+RandomizedDelaySec=10
+Unit=tandem-backup.service
+
+[Install]
+WantedBy=timers.target
