@@ -1,0 +1,39 @@
+{
+  "repository": "https://github.com/TAGISWILD/parallax",
+  "revision": "d9d3372a2f3632e897139776271b11a740aa019b",
+  "tandem_base": "80474ecbc5e6e8800deded2e766d31dbe412653c",
+  "files": [
+    {
+      "path": "parallax/contracts/sync.py",
+      "sha256": "7ef86e0a7a3ea5305cce00c1d5375218a6daa628a830736a18782c1ceef19c12"
+    },
+    {
+      "path": "build docs/patches/P6-S01-tandem-publication.patch",
+      "sha256": "3ff4ec092fa4fc04c6c10c0555747bc61b8e0eab7a420cb2778050574ff485d4"
+    },
+    {
+      "path": "build docs/patches/P6-S02-tandem-viewer-projections.patch",
+      "sha256": "5f159a73dc9190eb986563290fccbb61d2b71f8779986ea8bd0f71b185cda2b6"
+    },
+    {
+      "path": "build docs/patches/P6-S03-tandem-mutations-and-replay.patch",
+      "sha256": "102f2f01b3c8dbd918adf2a40f7430a6dfd98d83e09d7dbe85e928fca5ca545e"
+    },
+    {
+      "path": "build docs/patches/P6-S04-tandem-commit-safe-feed.patch",
+      "sha256": "3ae1a11f1e9477c853a5682d101abb010272534ef71ba482dad7b54e129c17d7"
+    },
+    {
+      "path": "build docs/patches/P6-S05-tandem-pull-snapshot-rebuild.patch",
+      "sha256": "e1fd57b86bdda900a49eb5cb46826e52e6d93972e5aea218a99366bd6d773006"
+    },
+    {
+      "path": "build docs/patches/P6-S06-tandem-wake-and-advisory-claims.patch",
+      "sha256": "267588a59c60b20bad9232a800ef9508cd8313e34c35865e61ca56a836dc9d70"
+    },
+    {
+      "path": "build docs/patches/P6-S07-tandem-withdrawal-deletion-recovery.patch",
+      "sha256": "91ed7bfe856e04f1d9563daedbe01b70c2686dd8c36576cf169a688717ddc882"
+    }
+  ]
+}

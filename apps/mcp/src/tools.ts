@@ -4,6 +4,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { identityOf, getPool } from "./auth.ts";
+import { fetchPublication } from "./parallax.ts";
 import { COMPONENT_NAMES, TOKEN_GROUPS, component, componentList, designTokens } from "./cinnabar.ts";
 
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
@@ -117,6 +118,33 @@ export function buildServer(): McpServer {
         });
       }
     }
+  );
+
+  server.registerTool(
+    "tandem_get_publication",
+    {
+      title: "Get Parallax publication",
+      description: "Read the current fields you can access on one published Parallax card.",
+      inputSchema: { publication_id: z.uuid() },
+    },
+    async ({ publication_id }, extra) => fetchPublication("publications/" + publication_id, extra.authInfo),
+  );
+
+  server.registerTool(
+    "tandem_search_publications",
+    {
+      title: "Search Parallax publications",
+      description: "Search the Parallax card fields you can access in the current workspace.",
+      inputSchema: {
+        q: z.string().trim().min(1).max(200),
+        title_only: z.boolean().default(false),
+        limit: z.number().int().min(1).max(100).default(50),
+        offset: z.number().int().min(0).max(2_147_483_647).default(0),
+      },
+    },
+    async ({ q, title_only, limit, offset }, extra) => fetchPublication("search", extra.authInfo, new URLSearchParams({
+      q, title_only: String(title_only), limit: String(limit), offset: String(offset),
+    })),
   );
 
   return server;

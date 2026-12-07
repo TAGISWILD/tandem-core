@@ -62,6 +62,15 @@ server {
         return 200 "ok\n";
     }
 
+    location = /api/parallax/v1/wake {
+        include /etc/nginx/snippets/deny-direct.conf;
+        include /etc/nginx/snippets/proxy-headers.conf;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_pass $tandem_events_upstream;
+    }
+
     location /api/events {
         include /etc/nginx/snippets/deny-direct.conf;
         include /etc/nginx/snippets/proxy-headers.conf;

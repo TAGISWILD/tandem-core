@@ -14,6 +14,7 @@ function getPool(): Pool {
 export interface RequestContext {
   workspaceId?: string;
   principalId?: string;
+  repeatableRead?: boolean;
 }
 
 /**
@@ -23,7 +24,7 @@ export interface RequestContext {
 export async function tx<T>(fn: (c: PoolClient) => Promise<T>, ctx: RequestContext = {}): Promise<T> {
   const c = await getPool().connect();
   try {
-    await c.query("BEGIN");
+    await c.query(ctx.repeatableRead ? "BEGIN ISOLATION LEVEL REPEATABLE READ" : "BEGIN");
     await c.query(
       "SELECT set_config('tandem.workspace_id', $1, true), set_config('tandem.principal_id', $2, true)",
       [ctx.workspaceId ?? "", ctx.principalId ?? ""],

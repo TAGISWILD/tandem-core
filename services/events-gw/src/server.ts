@@ -10,6 +10,7 @@ import pg from "pg";
 import { OutboxConsumer } from "./outbox-consumer.ts";
 import { TelemetryStore } from "./telemetry-store.ts";
 import { EventsGateway } from "./gateway.ts";
+import { ParallaxWakeGateway } from "./parallax-wake.ts";
 
 const token = process.env.TANDEM_BOOTSTRAP_TOKEN ?? "";
 if (token.length < 32) {
@@ -36,6 +37,13 @@ const telemetryStore = new TelemetryStore({
 // pinned to its workspace.
 const dbUrl = process.env.TANDEM_EVENTS_DATABASE_URL ?? process.env.DATABASE_URL;
 const authPool = dbUrl ? new pg.Pool({ connectionString: dbUrl, max: 4 }) : undefined;
+
+const parallaxWake = authPool ? new ParallaxWakeGateway(async (hashes) => {
+  const { rows } = await authPool.query<{ slot: number; pulse: string }>(
+    "SELECT slot, pulse FROM parallax.wake_status($1::bytea[])", [hashes],
+  );
+  return rows;
+}) : undefined;
 
 const gateway = new EventsGateway(outbox, telemetryStore, {
   bootstrapToken: token,
@@ -84,6 +92,10 @@ const server = createServer((req, res) => {
 
 server.on("upgrade", async (req, socket, head) => {
   const path = new URL(req.url ?? "/", "http://internal").pathname;
+  if (path === "/api/parallax/v1/wake" && parallaxWake) {
+    await parallaxWake.upgrade(req, socket, head);
+    return;
+  }
   const identity = path === "/api/events" ? await gateway.authorize(req) : null;
   if (!identity) {
     socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
@@ -103,6 +115,7 @@ async function main() {
   const shutdown = async () => {
     console.log("\n[EventsGateway] Shutting down gracefully...");
     server.close();
+    parallaxWake?.close();
     await gateway.close();
     await outbox.stop();
     await telemetryStore.close();

@@ -18,13 +18,15 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { isError: res.isError, text, body: res.isError ? undefined : JSON.parse(text) };
 }
 
-test("lists the Cinnabar tools", async () => {
+test("lists the Tandem tools", async () => {
   const { tools } = await (await connect()).listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     "tandem_claim_entity",
     "tandem_get_component",
     "tandem_get_design_tokens",
+    "tandem_get_publication",
     "tandem_ping",
+    "tandem_search_publications",
   ]);
 });
 

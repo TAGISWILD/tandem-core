@@ -1,7 +1,10 @@
 // Shared by the /cli/auth page (from its query string) and the authorize
 // endpoint (from the POST body), so both reject the same inputs.
 
-export const CLI_SCOPES = ["git:read", "git:write", "mcp:lease", "events:read", "tokens:delegate"] as const;
+export const CLI_SCOPES = [
+  "git:read", "git:write", "mcp:lease", "events:read", "tokens:delegate",
+  "parallax:read", "parallax:publish", "parallax:review",
+] as const;
 const DEFAULT_SCOPES = ["git:read", "git:write", "mcp:lease", "events:read"];
 
 export interface CliParams {
@@ -49,4 +52,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   "mcp:lease": "Claim and release entity leases",
   "events:read": "Read the workspace event stream",
   "tokens:delegate": "Create tokens for your agents",
+  "parallax:read": "Discover published Parallax revisions",
+  "parallax:publish": "Submit and manage your Parallax publications",
+  "parallax:review": "Review and moderate Parallax publications",
 };

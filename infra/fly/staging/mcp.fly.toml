@@ -11,6 +11,7 @@ primary_region = "sin"
 
 [env]
   PORT = "8090"
+  TANDEM_PARALLAX_WEB_ORIGIN = "http://tandem-staging-web.flycast"
 
 [http_service]
   internal_port = 8090

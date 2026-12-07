@@ -9,8 +9,8 @@ const sans = Parkinsans({ subsets: ["latin"], variable: "--font-parkinsans" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono" });
 
 export const metadata: Metadata = {
-  title: "Tandem",
-  description: "Agent-native version control and swarm coordination.",
+  title: "Tandem · Parallax",
+  description: "Parallax team publication, agent coordination and Git services.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

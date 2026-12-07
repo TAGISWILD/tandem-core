@@ -1,5 +1,7 @@
 # Tandem: Technical Architecture Specification
 
+> Historical standalone Tandem design. For current ownership, integrated Parallax capabilities and release gates, see [Parallax integration](parallax/INTEGRATION.md).
+
 > **Version:** 1.0.0-PROD  
 > **Classification:** Internal Engineering & Protocol Architecture Specification  
 > **Status:** Approved / Active Staging  

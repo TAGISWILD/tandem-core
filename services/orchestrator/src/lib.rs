@@ -4,6 +4,7 @@
 
 pub mod genesis;
 pub mod git;
+pub mod parallax_maintenance;
 pub mod queue;
 pub mod sandbox;
 pub mod upstream;
