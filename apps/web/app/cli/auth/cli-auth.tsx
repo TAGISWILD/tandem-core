@@ -4,11 +4,12 @@ import { useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { Badge, Button, Card } from "@tandem/cinnabar-ui";
 import { SCOPE_LABELS, type CliParams } from "@/lib/cli-params";
+import { GitHubForm } from "../../github-form";
 import { postJson } from "../../post-json";
 
 type Status = { kind: "idle" } | { kind: "working" } | { kind: "done" } | { kind: "error"; message: string };
 
-export function CliAuth({ params }: { params: CliParams }) {
+export function CliAuth({ params, github }: { params: CliParams; github: boolean }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   async function approve() {
@@ -73,9 +74,27 @@ export function CliAuth({ params }: { params: CliParams }) {
           Signed in. Returning to your terminal…
         </p>
       ) : (
-        <Button onClick={approve} loading={status.kind === "working"}>
-          {status.kind === "working" ? "Waiting for passkey…" : "Continue with passkey"}
-        </Button>
+        <>
+          {github ? (
+            <>
+              <GitHubForm
+                fields={{
+                  intent: "cli",
+                  port: params.port,
+                  state: params.state,
+                  code_challenge: params.codeChallenge,
+                  scopes: params.scopes.join(","),
+                  workspace: params.workspace,
+                  device_label: params.deviceLabel,
+                }}
+              />
+              <div className="auth-or">or</div>
+            </>
+          ) : null}
+          <Button onClick={approve} loading={status.kind === "working"} variant={github ? "secondary" : "primary"} className="auth-wide">
+            {status.kind === "working" ? "Waiting for passkey…" : "Continue with passkey"}
+          </Button>
+        </>
       )}
     </Card>
   );

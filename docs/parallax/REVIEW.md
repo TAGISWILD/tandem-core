@@ -1,5 +1,8 @@
 # Review and validation — 2026-12-08
 
+This records the initial source integration. Subsequent Storm deployment and
+PostgreSQL 16 acceptance evidence are recorded in [HOSTING.md](HOSTING.md).
+
 ## PR review disposition
 
 | PR | Reviewed source | Outcome |

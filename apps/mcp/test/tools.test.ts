@@ -18,16 +18,30 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { isError: res.isError, text, body: res.isError ? undefined : JSON.parse(text) };
 }
 
-test("lists the Tandem tools", async () => {
+test("lists the Cinnabar, collaboration and Parallax tools", async () => {
   const { tools } = await (await connect()).listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
+    "tandem_board_add",
+    "tandem_board_get",
+    "tandem_board_tick",
+    "tandem_channel_post",
+    "tandem_channel_read",
     "tandem_claim_entity",
     "tandem_get_component",
     "tandem_get_design_tokens",
     "tandem_get_publication",
+    "tandem_list_repos",
     "tandem_ping",
+    "tandem_plan_propose",
+    "tandem_progress_share",
     "tandem_search_publications",
   ]);
+});
+
+test("collaboration tools refuse without an identity", async () => {
+  const { isError, text } = await call(await connect(), "tandem_channel_post", { repo: "x", text: "hi" });
+  assert.equal(isError, true);
+  assert.match(text, /authentication required/);
 });
 
 test("tandem_claim_entity fails closed with DB_UNAVAILABLE when database is unreachable", async () => {

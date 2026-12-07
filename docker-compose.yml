@@ -14,8 +14,12 @@ services:
     environment:
       TANDEM_RESOLVER: 127.0.0.11
       TANDEM_RESOLVER_IPV6: "off"
-      TANDEM_PUBLIC_HOST: localhost
-      TANDEM_GIT_HOST: git.localhost
+      TANDEM_PUBLIC_HOST: ${TANDEM_PUBLIC_HOST:-localhost}
+      TANDEM_GIT_HOST: ${TANDEM_GIT_HOST:-git.localhost}
+      # Behind a Cloudflare Tunnel (storm) the edge only sees cloudflared, so
+      # take the client IP from CF-Connecting-IP. Safe only because the edge
+      # binds 127.0.0.1 and is reachable solely through the tunnel.
+      TANDEM_TRUST_CF_HEADER: ${TANDEM_TRUST_CF_HEADER:-0}
       TANDEM_REQUIRE_CLOUDFLARE: "0"
       TANDEM_WEB_UPSTREAM: web:3000
       TANDEM_EVENTS_UPSTREAM: events-gw:8080
@@ -30,8 +34,20 @@ services:
     environment:
       DATABASE_URL: postgres://tandem_web:${TANDEM_WEB_DB_PASSWORD:?set TANDEM_WEB_DB_PASSWORD in .env}@postgres:5432/tandem?sslmode=disable
       TANDEM_PARALLAX_CURSOR_KEY: "${TANDEM_PARALLAX_CURSOR_KEY:-}"
-      TANDEM_RP_ID: localhost
-      TANDEM_RP_ORIGIN: http://localhost:${TANDEM_EDGE_PORT:-8787}
+      TANDEM_RP_ID: ${TANDEM_RP_ID:-localhost}
+      TANDEM_RP_ORIGIN: ${TANDEM_RP_ORIGIN:-http://localhost:${TANDEM_EDGE_PORT:-8787}}
+      TANDEM_RP_EXTRA_ORIGINS: ${TANDEM_RP_EXTRA_ORIGINS:-}
+      # Shown in clone URLs; same value the edge routes git traffic on.
+      TANDEM_GIT_HOST: ${TANDEM_GIT_HOST:-git.localhost}
+      TANDEM_REPO_ROOT: /data/repos
+      # "Continue with GitHub" (an OAuth App; callback <TANDEM_RP_ORIGIN>/api/auth/github/callback).
+      # Unset = the GitHub button is hidden and passkeys are the only way in.
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID:-}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET:-}
+      GITHUB_OAUTH_WEB_URL: ${GITHUB_OAUTH_WEB_URL:-}
+      GITHUB_OAUTH_API_URL: ${GITHUB_OAUTH_API_URL:-}
+    # Read-only: the code browser reads repos with git; only git-http writes them.
+    volumes: ["repos:/data/repos:ro"]
 
   # One-shot: applies db/migrations, then exits (PLAN.md §5, db/README.md).
   migrate:
@@ -92,6 +108,8 @@ services:
       TANDEM_GIT_GID: "10001"
       TANDEM_SANDBOX_IMAGE: tandem-verify:dev
       TANDEM_SANDBOX_NETWORK: none
+      TANDEM_SANDBOX_CPUS: ${TANDEM_SANDBOX_CPUS:-2}
+      TANDEM_SANDBOX_MEMORY: ${TANDEM_SANDBOX_MEMORY:-4g}
     volumes:
       - repos:/data/repos
       - /var/run/docker.sock:/var/run/docker.sock

@@ -107,3 +107,60 @@ body {
 .notice-success {
   border-color: var(--status-success);
 }
+
+/* ── Sign-in choices ── */
+.auth-form {
+  margin: 0;
+}
+
+.auth-wide {
+  width: 100%;
+  justify-content: center;
+}
+
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small-size);
+}
+
+.auth-or::before,
+.auth-or::after {
+  content: "";
+  flex: 1;
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
+.install {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+.install-cmd {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-small-size);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.install-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-small-size);
+}
+
+.stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.install-note {
+  margin: 0;
+}

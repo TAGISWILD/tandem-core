@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:parallax-feed": "node --test test/parallax-feed.test.ts",
-    "bench:parallax-feed": "node test/parallax-feed-bench.ts"
+    "bench:parallax-feed": "node test/parallax-feed-bench.ts",
+    "test": "node --test test/mission.test.ts test/rp.test.ts"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",

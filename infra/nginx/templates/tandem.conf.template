@@ -29,9 +29,13 @@ map $http_fly_client_ip $tandem_peer_ip {
     ""      $remote_addr;
     default $http_fly_client_ip;
 }
-map "$from_cloudflare:$http_cf_connecting_ip" $tandem_client_ip {
-    "~^1:(?<cf_ip>.+)$" $cf_ip;
-    default             $tandem_peer_ip;
+# CF-Connecting-IP is trusted when the peer is a verified Cloudflare edge
+# (Fly), or when TANDEM_TRUST_CF_HEADER=1 because the edge is only reachable
+# through a Cloudflare Tunnel (storm).
+map "${TANDEM_TRUST_CF_HEADER}:$from_cloudflare:$http_cf_connecting_ip" $tandem_client_ip {
+    "~^1:[01]:(?<tunnel_ip>.+)$" $tunnel_ip;
+    "~^0:1:(?<cf_ip>.+)$"        $cf_ip;
+    default                      $tandem_peer_ip;
 }
 map "${TANDEM_REQUIRE_CLOUDFLARE}:$from_cloudflare" $tandem_deny_direct {
     "1:0"   1;

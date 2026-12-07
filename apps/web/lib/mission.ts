@@ -9,6 +9,13 @@ export const MISSION_EVENT_TYPES = [
   "merge.queued", "merge.completed", "merge.rejected", "merge.conflict", "merge.failed",
   "verification.started", "verification.passed", "verification.failed",
   "compliance.violation", "upstream.promoted", "upstream.updated", "upstream.echo_ignored", "upstream.failed",
+  // Workspace activity: pushes, repos, people, agents and their leases.
+  "git.ref.updated", "repo.created", "workspace.created", "auth.principal_joined", "member.role_changed",
+  "member.removed", "invite.created", "entity.claimed", "entity.released", "entity.lease_expired",
+  // Collaboration: repo channels, the feature board and live agent plans.
+  "channel.message", "board.plan_proposed", "board.plan_accepted", "board.plan_rejected", "board.item_added",
+  "board.item_updated", "board.item_removed", "agent.progress",
+  "board.plan_started", "board.plan_finished", "board.plan_failed",
 ];
 
 export type TaskStage = "pending" | "cfp" | "bidding" | "awarded" | "running" | "completed" | "failed";
@@ -55,6 +62,9 @@ export interface NodeView {
   thermal: string;
   agents: string[];
   lastSeen: number;
+  /** From `tandem run` / `tandem watch`: whose machine, and what it's doing. */
+  owner?: string;
+  doing?: string;
 }
 
 export interface FeedItem {
@@ -62,6 +72,8 @@ export interface FeedItem {
   type: string;
   summary: string;
   at: string;
+  /** Who did it; the UI resolves the name. */
+  actor: string;
 }
 
 export interface MissionState {
@@ -122,6 +134,31 @@ function summarize(e: Envelope): string {
     case "verification.failed": return `verification failed for ${short(p.sha)}`;
     case "upstream.promoted": return `milestone ${p.milestone} promoted upstream`;
     case "upstream.echo_ignored": return `upstream echo ignored`;
+    case "git.ref.updated": {
+      const ref = String(p.ref ?? "");
+      const where = ref.startsWith("refs/heads/") ? ref.slice(11) : ref.startsWith("refs/tandem/agents/") ? "a staging branch" : ref;
+      return /^0+$/.test(String(p.new_oid ?? "")) ? `deleted ${where}` : `pushed ${short(p.new_oid)} to ${where}`;
+    }
+    case "repo.created": return `created repository ${p.name}`;
+    case "workspace.created": return `created the workspace`;
+    case "auth.principal_joined": return p.role === "agent" ? `added agent ${p.name ?? ""}`.trim() : `joined as ${p.role}`;
+    case "member.role_changed": return `changed a role from ${p.from} to ${p.to}`;
+    case "member.removed": return `removed a ${p.role}`;
+    case "invite.created": return `invited a new ${p.role}`;
+    case "entity.claimed": return `claimed ${p.entity_key ?? "an entity"}`;
+    case "entity.released": return `released ${p.entity_key ?? "an entity"}`;
+    case "entity.lease_expired": return `lease expired on ${p.entity_key ?? "an entity"}`;
+    case "channel.message": return `said: ${String(p.preview ?? "").slice(0, 120)}`;
+    case "board.plan_proposed": return `proposed a plan: ${p.title}`;
+    case "board.plan_accepted": return `accepted the plan "${p.title}" (${p.items} items)`;
+    case "board.plan_rejected": return `rejected the plan "${p.title}"`;
+    case "board.plan_started": return `started "${p.title}" on ${p.runner}`;
+    case "board.plan_finished": return `finished "${p.title}" on ${p.runner}`;
+    case "board.plan_failed": return `stopped "${p.title}" on ${p.runner}${p.note ? ` (${p.note})` : ""}`;
+    case "board.item_added": return `added ${p.kind} "${p.title}"`;
+    case "board.item_updated": return p.from !== p.to ? `moved "${p.title}" to ${p.to}` : `updated "${p.title}"`;
+    case "board.item_removed": return `removed "${p.title}"`;
+    case "agent.progress": return `is on step ${Number(p.done) + (p.current ? 1 : 0)}/${p.steps}${p.current ? `: ${p.current}` : ""} (${p.source})`;
     default: return e.type;
   }
 }
@@ -166,7 +203,7 @@ export function applyEvent(s: MissionState, e: Envelope): MissionState {
       break;
     }
   }
-  s.feed = [{ seq, type: e.type, summary: summarize(e), at }, ...s.feed].slice(0, FEED_LIMIT);
+  s.feed = [{ seq, type: e.type, summary: summarize(e), at, actor: e.actor_id }, ...s.feed].slice(0, FEED_LIMIT);
   s.lastSeq = Math.max(s.lastSeq, seq);
   return s;
 }
@@ -196,6 +233,28 @@ export function applyTelemetry(s: MissionState, t: Record<string, any>, now = Da
     agents: t.active_agents ?? [],
     lastSeen: now,
   };
+  return s;
+}
+
+/** Machines reported by the CLI (GET /api/dashboard/machines). */
+export function applyMachines(s: MissionState, rows: Array<Record<string, any>>, now = Date.now()): MissionState {
+  for (const r of rows) {
+    const id = String(r.host);
+    const prev = s.nodes[id];
+    s.nodes[id] = {
+      id,
+      os: r.os,
+      arch: r.arch,
+      cpu: clampPct(r.cpu),
+      memory: clampPct(r.memory),
+      gpu: prev?.gpu ?? 0,
+      thermal: prev?.thermal ?? "nominal",
+      agents: r.agents ?? [],
+      lastSeen: now - Number(r.age_ms ?? 0),
+      owner: r.owner,
+      doing: r.busy ?? (r.mode === "watch" ? `sharing progress${r.repo ? ` in ${r.repo}` : ""}` : `on call${r.repo ? ` for ${r.repo}` : ""}`),
+    };
+  }
   return s;
 }
 
