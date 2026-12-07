@@ -29,7 +29,7 @@ sudo systemctl status tandem-backup.service --no-pager
 sudo journalctl -u tandem-backup.service --since today --no-pager
 ```
 
-The service does not require a specifically named Docker systemd unit, so it also works with snap-managed Docker. Docker availability is checked by the snapshot command itself; an unavailable daemon fails the run without publishing a snapshot. The timer targets every five minutes with up to ten seconds jitter, one persistent catch-up run after downtime, and a 15-minute service deadline. This schedule alone does not establish an RPO: failures, dump duration and host downtime must be measured and alerted. No monitoring integration is installed by this baseline. Arrange an external alert for missing completed snapshots beyond the accepted freshness threshold and low disk space; verify it can wake an owner. Budget storage for at least 2,304 dumps over eight days, plus filesystem overhead, globals and reserve. Measure actual compressed dump size and free disk, rather than assuming database size equals archive size.
+The service does not require a specifically named Docker systemd unit, so it also works with snap-managed Docker. Its fixed PATH prefers `/snap/docker/current/bin/docker`, the installed official Docker client, when present; distro installations fall back to the ordinary system paths. This avoids executing the Snap launcher, which tries to create `/root/snap` and change confinement under the service sandbox. `NoNewPrivileges`, `PrivateTmp`, `ProtectHome` and `ProtectSystem=strict` remain enabled. The direct client was verified under that exact confinement on `storm`. Docker availability is checked by the snapshot command itself; an unavailable daemon fails the run without publishing a snapshot. The timer targets every five minutes with up to ten seconds jitter, one persistent catch-up run after downtime, and a 15-minute service deadline. This schedule alone does not establish an RPO: failures, dump duration and host downtime must be measured and alerted. No monitoring integration is installed by this baseline. Arrange an external alert for missing completed snapshots beyond the accepted freshness threshold and low disk space; verify it can wake an owner. Budget storage for at least 2,304 dumps over eight days, plus filesystem overhead, globals and reserve. Measure actual compressed dump size and free disk, rather than assuming database size equals archive size.
 
 ## Isolated restore drill
 
@@ -56,3 +56,14 @@ Keep the backup/recovery issue open until all of the following are independently
 6. Run failure and freshness alerts, then exercise operator recovery without exposing credentials.
 
 Local development validation: `python3 -m unittest discover -s scripts/backup -p 'test_*.py'` and `bash -n scripts/backup/install.sh`. Tests use real private temporary artifacts with fake Docker responses; they never invoke the live database. Docker restore itself must be verified on the disposable server container before enabling the timer.
+
+## Initial staging evidence (2026-12-07 UTC)
+
+Operator-reported live verification on `storm`, using the reviewed tools and existing database without a restart:
+
+- New-format snapshot `20261207T181931Z-2e892b39980a` completed with role-name metadata and private artifacts.
+- Its isolated logical smoke restore completed in **6.479 seconds**, yielding **34 tables and 4 sequences**; the drill container was removed.
+- The installed direct official Snap Docker client successfully inspected the target container under the service's unchanged confinement. The Snap launcher itself failed under confinement, so the unit now selects the direct client through a fixed PATH.
+- Scheduled service activation and timer enablement are **pending operator confirmation**. This is one newly created local logical snapshot; it establishes no historical seven-day window, off-host durability, PITR, app-level recovery or deletion/revocation recovery proof.
+
+No password hashes, SQL dump contents or credentials are included in this evidence. Re-run the systemd service after deploying the updated unit, then enable scheduling only on success.
