@@ -111,7 +111,7 @@ Run `node --test apps/parallax-control/test/*.test.mjs` for real process and wir
 boundary tests. Parallax is not imported: protocol failures remain explicit.
 
 Login has no rate limiter; the local boundary requires a strong random token.
-Queue schema version 1 is explicit; unknown newer schemas fail closed.
+Queue schema version 3 is explicit; unknown newer schemas fail closed.
 
 If process-group signalling is refused, supervision attempts the owned leader
 directly. If that also fails the job reports `stop_failed` and keeps the worker
