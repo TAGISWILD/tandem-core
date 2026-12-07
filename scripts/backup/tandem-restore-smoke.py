@@ -79,6 +79,11 @@ def restore(path):
         print(json.dumps({'snapshot': path.name, 'restored_counts_database_tables_sequences': counts,
                           'seconds': round(time.monotonic() - started, 3), 'scope': 'logical-smoke-not-pitr-or-revocation-proof'}))
     finally:
+        if not container:
+            # Docker may create the container before its client loses the reply.
+            # Recover only this invocation's unique name AND ownership label.
+            container = command(['ps', '-aq', '--filter', 'name=^/' + name + '$',
+                                 '--filter', 'label=ethiccode.backup-drill=' + label])
         if container:
             observed = command(['inspect', '--format', '{{index .Config.Labels "ethiccode.backup-drill"}}', container])
             if observed != label:

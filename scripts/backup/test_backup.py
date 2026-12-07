@@ -165,6 +165,32 @@ class BackupTests(unittest.TestCase):
                 restore.restore(path)
         self.assertEqual(calls[-1], ['rm', '-f', 'owned-container-id'])
 
+    def test_run_timeout_cleans_container_created_before_acknowledgement(self):
+        path = self.snapshot()
+        calls = []
+        name = label = None
+
+        def command(args, data=None, timeout=120):
+            nonlocal name, label
+            calls.append(args)
+            if args[0] == 'run':
+                name = args[args.index('--name') + 1]
+                label = args[args.index('--label') + 1].split('=', 1)[1]
+                raise subprocess.TimeoutExpired('docker run', timeout)
+            if args[0] == 'ps':
+                self.assertIn('name=^/' + name + '$', args)
+                self.assertIn('label=ethiccode.backup-drill=' + label, args)
+                return name
+            if args[0] == 'inspect':
+                self.assertEqual(args[-1], name)
+                return label
+            return ''
+
+        with patch.object(restore.snapshot, 'ROOT_UID', os.getuid()), patch.object(restore, 'command', command):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                restore.restore(path)
+        self.assertEqual(calls[-1], ['rm', '-f', name])
+
 
 if __name__ == '__main__':
     unittest.main()

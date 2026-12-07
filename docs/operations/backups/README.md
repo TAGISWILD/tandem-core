@@ -68,3 +68,12 @@ Operator-reported live verification on `storm`, using the reviewed tools and exi
 - The source PostgreSQL container remained running and healthy with unchanged `StartedAt=2026-12-07T03:41:09.33714117Z`; no drill containers remained. These newly created local logical snapshots establish no historical seven-day window, off-host durability, PITR, app-level recovery or deletion/revocation recovery proof.
 
 No password hashes, SQL dump contents or credentials are included in this evidence. Scheduling was enabled only after the real isolated restore and a successful execution of the updated service under confinement. One automatic timer-triggered execution is verified; ongoing freshness and disk-use monitoring still needs external alerting before the baseline is considered operationally monitored. The backup/recovery issue remains open.
+
+## Restore-launch acknowledgement failure
+
+If Docker creates a drill container but its client times out before returning its
+ID, cleanup resolves this invocation's unique name and ownership label, verifies
+the label again and removes only that container. If Docker cannot be queried,
+cleanup fails explicitly; inspect the uniquely labelled drill manually. The
+regression reproduces a lost launch acknowledgement without a live Docker daemon.
+Local backup tests: 11 passed on 2026-12-08.
