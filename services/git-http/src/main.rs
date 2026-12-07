@@ -45,6 +45,8 @@ const SERVER_ATTRIBUTES: &str =
 struct AppState {
     repo_root: PathBuf,
     db: Db,
+    /// Serialises first-use creation of bare repos (see `ensure_repo`).
+    init_lock: tokio::sync::Mutex<()>,
 }
 
 #[tokio::main]
@@ -72,7 +74,11 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!(error = %err, "database not reachable at startup");
     }
 
-    let state = Arc::new(AppState { repo_root, db });
+    let state = Arc::new(AppState {
+        repo_root,
+        db,
+        init_lock: tokio::sync::Mutex::new(()),
+    });
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/git/{workspace}/{repo}/{*rest}", any(git_backend))
@@ -135,9 +141,10 @@ async fn git_backend(
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(err) => return unavailable(err),
     };
-    if !state.repo_root.join(&workspace).join(&repo).is_dir() {
-        tracing::error!(%workspace, %repo, "repo registered in the database but missing on disk");
-        return StatusCode::NOT_FOUND.into_response();
+    // Repos created in the web app exist only in the database until first use.
+    if let Err(err) = ensure_repo(&state, &workspace, repo_name).await {
+        tracing::error!(error = %err, %workspace, %repo, "could not create the bare repo");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
 
     let needed = if is_push(&rest, req.uri().query()) {
@@ -273,6 +280,21 @@ async fn run_http_backend(
     }
 
     Ok(builder.body(Body::from_stream(ReaderStream::new(reader)))?)
+}
+
+/// Creates the bare repo on disk the first time a registered repo is used.
+/// Callers have already checked that the principal can see the repo row.
+async fn ensure_repo(state: &AppState, workspace: &str, repo: &str) -> anyhow::Result<()> {
+    let dir = state.repo_root.join(workspace).join(format!("{repo}.git"));
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let _guard = state.init_lock.lock().await;
+    if dir.is_dir() {
+        return Ok(()); // another request created it while we waited
+    }
+    tokio::fs::create_dir_all(state.repo_root.join(workspace)).await?;
+    init_repo(&state.repo_root, &format!("{workspace}/{repo}")).await
 }
 
 /// Creates the bare repo on disk. Registering it in the `repo` table is a

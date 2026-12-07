@@ -7,6 +7,8 @@ RUN pnpm install --frozen-lockfile --filter "@tandem/web..."
 RUN pnpm --filter @tandem/web build
 
 FROM node:24-alpine
+# git reads repos for the code browser (read-only volume).
+RUN apk add --no-cache git
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./

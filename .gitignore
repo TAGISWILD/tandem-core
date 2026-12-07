@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 !.env.staging.example
+!.env.storm.example
 
 # Node
 node_modules/

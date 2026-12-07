@@ -28,7 +28,7 @@ echo "migrations: up/down/up ok ($n files)"
 
 # One session, so genesis.sql can reuse phase2.sql's helpers and roles.
 {
-  cat db/tests/phase2.sql db/tests/genesis.sql db/tests/merge_queue.sql db/tests/upstream.sql db/tests/parallax_publication.sql
+  cat db/tests/phase2.sql db/tests/genesis.sql db/tests/merge_queue.sql db/tests/upstream.sql db/tests/github.sql db/tests/workspace_admin.sql db/tests/collab.sql db/tests/plan_runs.sql db/tests/mentions.sql db/tests/agent_owner.sql db/tests/parallax_publication.sql
   printf 'BEGIN ISOLATION LEVEL REPEATABLE READ;\n'
   cat db/tests/parallax_projection_fixtures.sql db/tests/parallax_projections.sql
   printf 'BEGIN;\n'

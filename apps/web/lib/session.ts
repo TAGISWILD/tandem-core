@@ -62,7 +62,7 @@ export async function issueWebSession(
   c: PoolClient,
   principalId: string,
   workspaceId: string,
-  credentialId: string,
+  credentialId: string | null,
 ): Promise<string> {
   const secret = newSecret("tdm_web");
   await c.query(
@@ -94,4 +94,8 @@ export async function resolveWorkspace(
   const match = slug ? r.rows.find((w) => w.slug === slug) : r.rows[0];
   if (!match) throw Object.assign(new Error("no workspace"), { noWorkspace: true });
   return { id: match.workspace_id, slug: match.slug };
+}
+
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set({ name: cookieName(), value: "", httpOnly: true, secure: rpConfig().secureCookies, sameSite: "lax", path: "/", maxAge: 0 });
 }

@@ -53,3 +53,8 @@ export async function readJson<T>(req: Request, maxBytes = 64 * 1024): Promise<T
     throw new HttpError(400, "invalid_json", "request body is not valid JSON");
   }
 }
+
+/** Only same-site paths: `/control`, never `//evil.example` or a full URL. */
+export function safeNext(raw: unknown): string {
+  return typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\") ? raw : "/control";
+}

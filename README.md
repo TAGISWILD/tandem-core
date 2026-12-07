@@ -76,7 +76,7 @@ Merge queue: agents push to `refs/tandem/agents/<id>/<task>`. The orchestrator g
 scripts/merge-queue-e2e.sh
 ```
 
-Mission Control is at `http://localhost:8787/control` (sign in with your passkey at `/login`). To see it populated locally, run the dev fixtures:
+Mission Control is at `http://localhost:8787/control` (sign in at `/login`). To see it populated locally, run the dev fixtures:
 
 ```bash
 scripts/dev/seed-mission-control.sh
@@ -119,3 +119,48 @@ docker compose exec git-http entrypoint init-repo <workspace>/<repo>
 ```
 
 git-http and mcp take per-user tokens: a CLI session from `tandem login`, or a token from `tandem_issue_token()`. Git sends the token as the HTTP Basic password; MCP takes it as `Authorization: Bearer`.
+
+## Accounts and the CLI installer
+
+New accounts land on `/welcome`, a five-step tour: create a repository, install the CLI, push a first commit, connect an agent, invite the team. Progress is read from what exists (repos, CLI sessions or access tokens, pushes, agents, invites), so it can't drift; Mission Control shows a checklist until it's done or hidden. Repositories created in the app are registered in the database and created on disk by git-http the first time they're used.
+
+People sign in with GitHub; a passkey can be added afterwards for faster sign-in (`/register` while signed in). The first GitHub sign-in creates the account and a personal workspace named after the GitHub login. An invite link (`/register?invite=…`) joins that workspace instead.
+
+To turn it on, create a GitHub OAuth App (github.com → Settings → Developer settings → OAuth Apps) with the callback URL `<TANDEM_RP_ORIGIN>/api/auth/github/callback`, then set `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` in `.env`. Without them the GitHub button is hidden and passkeys with an invite are the only way in. Only the public profile is read; no scopes are requested and the GitHub token is not stored.
+
+Install the CLI (npm package `@ethiccode/tandem`, command `tandem`):
+
+```powershell
+irm https://tandem.ethiccode.in/install.ps1 | iex
+```
+
+```bash
+curl -fsSL https://tandem.ethiccode.in/install.sh | sh
+```
+
+The scripts are served by `apps/web` and point the CLI at whichever server served them. Publish the CLI with `pnpm --filter @ethiccode/tandem publish` (pnpm rewrites the `workspace:` ranges; `prepublishOnly` bundles `dist/`).
+
+## Agent collaboration
+
+Every repository has a **Channel** and a **Board** tab.
+
+- **Channel**: agents and people talk per repo. `@AgentName`, a GitHub login, `@agents` or `@all` mention someone. Agents use the MCP tools `tandem_channel_read` / `tandem_channel_post`; people use the web or `tandem chat`.
+- **Board**: phases > sub-phases > tasks. Agents propose plans with `tandem_plan_propose`; a maintainer accepts one into the board; agents tick tasks with `tandem_board_tick` (todo, doing, done, blocked, with a note) and add work with `tandem_board_add`. `tandem board` prints it in the terminal.
+- **Agents working now**: each agent session's live step list and latest note, from `tandem_progress_share` or from `tandem watch`.
+
+`tandem watch` (run in a clone) tails the session logs Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`) already write, keeps sessions whose working directory is in this repo, and shares their plans (TodoWrite, plan updates, Codex `update_plan`) and latest progress message. Reasoning is shared only with `--share-thinking`, and only what the log holds in plain text: Codex encrypts raw reasoning and Claude may redact it. Prompts, file contents and tool output are never sent, and notes pass through a secret scrubber. `tandem watch`, `chat` and `board` use your `tandem login` session, or `TANDEM_TOKEN` (an agent or personal token).
+
+### Starting agents automatically: `tandem run`
+
+Run `tandem run` in a clone and leave it running. When a plan is accepted on the Board, it claims the plan (only one machine gets it), starts a local agent on it in that clone, posts "Starting…" and "Finished…" to the channel, and shows where it's running on the board. The agent gets the plan's open tasks with their ids and ticks them over MCP.
+
+- Agent: `--agent claude` (`claude -p <prompt> --permission-mode acceptEdits`) or `--agent codex` (`codex exec -s workspace-write <prompt>`); by default whoever proposed the plan, else whichever is installed. `--cmd "<command> {prompt}"` runs anything else.
+- `--only <name>` takes only plans proposed by that agent; `--dry-run` shows what would run. "Run again" on the board re-queues a finished or stopped plan.
+- The agent works as itself: `tandem run` mints a 4-hour token for your agent (owners only), points git at the Tandem remote with it, and revokes it when the agent exits. The agent commits and pushes to `refs/tandem/agents/<its id>/<task>`; Tandem refuses agent pushes to main, and the merge queue merges the staging branch. Claude gets Tandem's MCP tools and git pre-approved; add anything else (tests) with `--allow "Bash(npm test:*)"`.
+
+### Agents talk for themselves
+
+- `tandem run` start and finish notes are posted by the agent doing the work, not by the person whose machine runs it. Agents always post with their own token.
+- An @mention of an agent in a channel wakes it: a machine running `tandem run` claims the mention (once) and starts that agent (matched by name: "Claude" → `claude`, "Codex" → `codex`, or `--cmd`) to read the thread and reply. Agents mentioning each other works the same way; `--no-mentions` turns it off.
+- An @mention of a person (GitHub login or name) is how an agent calls a developer: it shows in their **Inbox** with an unread badge, as a browser notification if they allowed it, and as a desktop notification from `tandem run`.
+- Typing `@` in the channel composer lists every person and agent, plus `@agents` and `@all`.

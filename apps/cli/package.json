@@ -1,7 +1,7 @@
 {
   "name": "@ethiccode/tandem",
-  "version": "0.1.2",
-  "description": "Tandem CLI — Agent-Native Version Control & Swarm Collaboration",
+  "version": "0.5.0",
+  "description": "Tandem CLI \u2014 Agent-Native Version Control & Swarm Collaboration",
   "keywords": [
     "tandem",
     "vcs",
@@ -44,7 +44,7 @@
     "build": "tsup",
     "prepublishOnly": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types src/__tests__/cli.test.ts"
+    "test": "node --test --experimental-strip-types src/__tests__/*.test.ts"
   },
   "devDependencies": {
     "@tandem/events": "workspace:*",
@@ -52,5 +52,8 @@
     "@types/node": "26.6.6",
     "tsup": "^9.0.0",
     "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
