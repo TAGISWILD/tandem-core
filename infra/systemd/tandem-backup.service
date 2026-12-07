@@ -1,0 +1,21 @@
+[Unit]
+Description=Private local Tandem logical snapshot (not PITR)
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+# Prefer the direct official client over the Snap launcher inside this sandbox.
+Environment=PATH=/snap/docker/current/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/sbin/tandem-snapshot.py
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/tandem-backups

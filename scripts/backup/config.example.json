@@ -1,0 +1,11 @@
+{
+  "container": "tandem-postgres-1",
+  "compose_project": "tandem",
+  "compose_service": "postgres",
+  "database": "tandem",
+  "user": "tandem",
+  "destination": "/var/lib/tandem-backups",
+  "minimum_free_bytes": 536870912,
+  "retention_days": 8,
+  "command_timeout_seconds": 300
+}
