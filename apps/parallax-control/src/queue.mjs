@@ -71,21 +71,41 @@ export class Queue {
       const version = this.db.prepare("PRAGMA user_version").get().user_version;
       if (![0, 1, 2, 3].includes(version))
         throw new Error("Unsupported queue version");
-      this.db
-        .exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000; PRAGMA secure_delete=ON;
-      CREATE TABLE IF NOT EXISTS job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT);
-      CREATE TABLE IF NOT EXISTS controller_session (backend TEXT PRIMARY KEY, session_id TEXT NOT NULL);
-      UPDATE job SET state='interrupted', prompt='', ended=datetime('now'), reason='controller_restarted' WHERE state IN ('queued','starting','running');`);
+      // WAL mode cannot change inside the schema transaction. All schema,
+      // recovery updates and the version receipt below commit together.
       this.db.exec(
-        "CREATE TABLE IF NOT EXISTS task_request (request_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT, status INTEGER)",
+        "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000; PRAGMA secure_delete=ON;",
       );
+      this.db.exec("BEGIN IMMEDIATE");
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT);
+        CREATE TABLE IF NOT EXISTS controller_session (backend TEXT PRIMARY KEY, session_id TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS task_request (request_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT, status INTEGER);
+      `);
       if (version < 2) {
-        this.db.exec(
-          "BEGIN IMMEDIATE; ALTER TABLE job ADD COLUMN handoff TEXT; COMMIT;",
-        );
+        // Recover the exact pre-release partial-upgrade state too: a prior
+        // build could commit this column before updating user_version.
+        const handoff = this.db
+          .prepare("PRAGMA table_info(job)")
+          .all()
+          .find((column) => column.name === "handoff");
+        if (!handoff) this.db.exec("ALTER TABLE job ADD COLUMN handoff TEXT");
+        else if (
+          handoff.type.toUpperCase() !== "TEXT" ||
+          handoff.notnull ||
+          handoff.dflt_value !== null
+        )
+          throw new Error("Unexpected partial queue schema");
       }
-      this.db.exec("PRAGMA user_version=3");
+      this.db.exec(
+        `UPDATE job SET state='interrupted', prompt='', ended=datetime('now'), reason='controller_restarted' WHERE state IN ('queued','starting','running'); PRAGMA user_version=3; COMMIT;`,
+      );
     } catch (error) {
+      try {
+        this.db?.exec("ROLLBACK");
+      } catch {
+        /* No open migration transaction. */
+      }
       this.db?.close();
       closeSync(this.lease);
       unlinkSync(this.leasePath);

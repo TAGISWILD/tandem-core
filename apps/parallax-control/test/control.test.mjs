@@ -479,3 +479,63 @@ test("task creation wire retries dispatch once and use server-owned scoped sessi
     400,
   );
 });
+
+test("interrupted migration rolls back schema, version and recovery state together", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { chmodSync, existsSync } = await import("node:fs");
+  const root = mkdtempSync(path.join(os.tmpdir(), "tandem-atomic-upgrade-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "jobs.sqlite");
+  const before = new DatabaseSync(file);
+  before.exec(
+    "PRAGMA user_version=1; CREATE TABLE job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT); INSERT INTO job VALUES ('pending','pending_key','hash','probe','pending prompt','queued','2026-12-07',NULL,NULL,NULL); CREATE TRIGGER fail_upgrade BEFORE UPDATE ON job BEGIN SELECT RAISE(ABORT, 'injected upgrade interruption'); END;",
+  );
+  before.close();
+  chmodSync(file, 0o600);
+  assert.throws(() => new Queue(file, {}), /injected upgrade interruption/);
+  assert.equal(existsSync(file + ".lock"), false);
+  const after = new DatabaseSync(file);
+  assert.equal(after.prepare("PRAGMA user_version").get().user_version, 1);
+  assert(
+    !after
+      .prepare("PRAGMA table_info(job)")
+      .all()
+      .some((c) => c.name === "handoff"),
+  );
+  assert.equal(after.prepare("SELECT state FROM job").get().state, "queued");
+  assert.equal(
+    after
+      .prepare(
+        "SELECT count(*) n FROM sqlite_master WHERE name IN ('controller_session','task_request')",
+      )
+      .get().n,
+    0,
+  );
+  after.exec("DROP TRIGGER fail_upgrade");
+  after.close();
+  const recovered = new Queue(file, {}, { schedule: () => {} });
+  assert.equal(
+    recovered.db.prepare("PRAGMA user_version").get().user_version,
+    3,
+  );
+  assert.equal(recovered.list()[0].state, "interrupted");
+  assert.equal(recovered.db.prepare("SELECT prompt FROM job").get().prompt, "");
+  await recovered.close();
+});
+
+test("exact legacy partial upgrade is recoverable without repeating ALTER", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { chmodSync } = await import("node:fs");
+  const root = mkdtempSync(path.join(os.tmpdir(), "tandem-partial-upgrade-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "jobs.sqlite"),
+    db = new DatabaseSync(file);
+  db.exec(
+    "PRAGMA user_version=1; CREATE TABLE job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT); ALTER TABLE job ADD COLUMN handoff TEXT;",
+  );
+  db.close();
+  chmodSync(file, 0o600);
+  const q = new Queue(file, {});
+  assert.equal(q.db.prepare("PRAGMA user_version").get().user_version, 3);
+  await q.close();
+});

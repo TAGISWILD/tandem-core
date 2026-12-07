@@ -161,7 +161,7 @@ Parallax remains authoritative for generation and freshness checks. All state
 belongs to the single authenticated local owner. This is not multi-user tenant
 isolation or remote team authorization.
 
-Queue schema 3 upgrades versions 0–2 in place and preserves existing acknowledged
+Queue schema 3 upgrades versions 0–2 in one transaction, including recovery updates and the version receipt. Failed migrations roll back; the exact pre-release partial-column state is also recoverable. It preserves existing acknowledged
 job metadata and legacy retry fingerprints. Back up the private queue before an
 upgrade. Unknown newer versions fail closed. Pending work becomes interrupted on
 restart and is never silently replayed. The UI polls durable snapshots; it does
