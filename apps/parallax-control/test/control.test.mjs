@@ -276,3 +276,266 @@ test("normal foreground completion never signals a reaped process group", async 
   assert.equal((await until(q, id, ["succeeded"])).state, "succeeded");
   assert.deepEqual(signals, []);
 });
+
+test("workspace links are explicit, idempotent and supplied only as reference metadata", async (t) => {
+  const script =
+    "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>require('node:fs').writeFileSync('received.txt',s));";
+  const { q, root } = fixture(t, ["-e", script]);
+  q.profiles.get("probe").backend = "workspace_a";
+  const handoff = {
+    backend: "workspace_a",
+    task_id: "task-a",
+    understanding_id: "understanding-a",
+  };
+  const body = {
+    profile: "probe",
+    prompt: "Continue the work",
+    request_id: "handoff_request_0001",
+    handoff,
+  };
+  assert.throws(
+    () =>
+      q.enqueue({ ...body, handoff: { ...handoff, backend: "workspace_b" } }),
+    /invalid_handoff/,
+  );
+  const first = q.enqueue(body);
+  assert.equal(q.enqueue(body).id, first.id);
+  assert.throws(
+    () =>
+      q.enqueue({
+        ...body,
+        handoff: { ...handoff, understanding_id: "different" },
+      }),
+    /request_id_reused/,
+  );
+  await until(q, first.id, ["succeeded"]);
+  assert.deepEqual(q.list()[0].handoff, handoff);
+  const input = readFileSync(path.join(root, "received.txt"), "utf8");
+  assert(input.includes('"understanding_id":"understanding-a"'));
+  assert(input.includes("own approved Parallax MCP"));
+  assert(!input.includes("PRIVATE_REASONING"));
+  assert.equal(q.db.prepare("SELECT prompt FROM job").get().prompt, "");
+});
+
+test("version-one queue upgrade preserves acknowledged jobs and legacy retry fingerprints", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { createHash } = await import("node:crypto");
+  const root = mkdtempSync(path.join(os.tmpdir(), "tandem-upgrade-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "jobs.sqlite");
+  const db = new DatabaseSync(file);
+  db.exec(
+    "PRAGMA user_version=1; CREATE TABLE job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT)",
+  );
+  db.prepare(
+    "INSERT INTO job VALUES ('existing','legacy_request_0001',?,'probe','', 'succeeded','2026-12-07',NULL,0,NULL)",
+  ).run(
+    createHash("sha256")
+      .update(JSON.stringify(["probe", "old prompt"]))
+      .digest("hex"),
+  );
+  db.close();
+  const { chmodSync } = await import("node:fs");
+  chmodSync(file, 0o600);
+  const q = new Queue(
+    file,
+    { probe: { executable: process.execPath, args: [], cwd: root } },
+    { schedule: () => {} },
+  );
+  const session = q.sessionFor("workspace_a");
+  assert.equal(
+    q.enqueue({
+      profile: "probe",
+      prompt: "old prompt",
+      request_id: "legacy_request_0001",
+    }).id,
+    "existing",
+  );
+  assert.equal(q.list()[0].handoff, null);
+  assert.equal(q.db.prepare("PRAGMA user_version").get().user_version, 3);
+  await q.close();
+  const next = new Queue(file, {}, { schedule: () => {} });
+  assert.equal(next.sessionFor("workspace_a"), session);
+  assert.equal(next.list()[0].state, "succeeded");
+  await next.close();
+});
+
+test("task creation replay survives restart and ambiguous creation never silently repeats", async (t) => {
+  const { q, root } = fixture(t, undefined, 3000, { schedule: () => {} });
+  assert.equal(
+    q.claimTaskRequest("creation_request_001", "a", "private goal"),
+    null,
+  );
+  assert.throws(
+    () => q.claimTaskRequest("creation_request_001", "a", "private goal"),
+    /task_creation_uncertain/,
+  );
+  q.finishTaskRequest("creation_request_001", 200, { task_id: "saved-task" });
+  assert.deepEqual(
+    q.claimTaskRequest("creation_request_001", "a", "private goal"),
+    { status: 200, payload: { task_id: "saved-task" } },
+  );
+  assert.throws(
+    () => q.claimTaskRequest("creation_request_001", "b", "private goal"),
+    /request_id_reused/,
+  );
+  q.claimTaskRequest("creation_request_002", "a", "another private goal");
+  await q.close();
+  const next = new Queue(
+    path.join(root, "jobs.sqlite"),
+    {},
+    { schedule: () => {} },
+  );
+  assert.deepEqual(
+    next.claimTaskRequest("creation_request_001", "a", "private goal"),
+    { status: 200, payload: { task_id: "saved-task" } },
+  );
+  assert.throws(
+    () =>
+      next.claimTaskRequest(
+        "creation_request_002",
+        "a",
+        "another private goal",
+      ),
+    /task_creation_uncertain/,
+  );
+  assert(
+    !readFileSync(path.join(root, "jobs.sqlite")).includes(
+      Buffer.from("private goal"),
+    ),
+  );
+  await next.close();
+});
+
+test("task creation wire retries dispatch once and use server-owned scoped sessions", async (t) => {
+  const http = await import("node:http");
+  let starts = 0;
+  const sessions = [];
+  const upstream = http.createServer(async (req, res) => {
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const body = JSON.parse(Buffer.concat(parts));
+    sessions.push(body.session_id);
+    if (req.url === "/v1/tasks/start") starts++;
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify({
+        task_id: "task-one",
+        selected_task: { task_id: "task-one" },
+      }),
+    );
+  });
+  await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => upstream.close(r)));
+  process.env.PARALLAX_TEST_TOKEN = "p".repeat(48);
+  const { q } = fixture(t);
+  const server = makeServer(
+    {
+      token,
+      backends: {
+        a: {
+          url: `http://127.0.0.1:${upstream.address().port}`,
+          tokenEnv: "PARALLAX_TEST_TOKEN",
+        },
+      },
+    },
+    q,
+  );
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const post = (body) =>
+    fetch(`http://127.0.0.1:${server.address().port}/api/parallax`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify(body),
+    });
+  const body = {
+    backend: "a",
+    operation: "start",
+    request_id: "creation_request_wire1",
+    arguments: { goal: "create one", session_id: "attacker-chosen" },
+  };
+  assert.equal((await post(body)).status, 200);
+  assert.equal((await post(body)).status, 200);
+  assert.equal(starts, 1);
+  assert.notEqual(sessions[0], "attacker-chosen");
+  assert.equal(
+    (
+      await post({
+        backend: "a",
+        operation: "select",
+        arguments: { task_id: "task-one" },
+      })
+    ).status,
+    200,
+  );
+  assert.equal(sessions[1], sessions[0]);
+  assert.equal(q.sessionFor("a"), sessions[0]);
+  assert.equal(
+    (await post({ ...body, arguments: { goal: "changed" } })).status,
+    400,
+  );
+});
+
+test("interrupted migration rolls back schema, version and recovery state together", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { chmodSync, existsSync } = await import("node:fs");
+  const root = mkdtempSync(path.join(os.tmpdir(), "tandem-atomic-upgrade-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "jobs.sqlite");
+  const before = new DatabaseSync(file);
+  before.exec(
+    "PRAGMA user_version=1; CREATE TABLE job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT); INSERT INTO job VALUES ('pending','pending_key','hash','probe','pending prompt','queued','2026-12-07',NULL,NULL,NULL); CREATE TRIGGER fail_upgrade BEFORE UPDATE ON job BEGIN SELECT RAISE(ABORT, 'injected upgrade interruption'); END;",
+  );
+  before.close();
+  chmodSync(file, 0o600);
+  assert.throws(() => new Queue(file, {}), /injected upgrade interruption/);
+  assert.equal(existsSync(file + ".lock"), false);
+  const after = new DatabaseSync(file);
+  assert.equal(after.prepare("PRAGMA user_version").get().user_version, 1);
+  assert(
+    !after
+      .prepare("PRAGMA table_info(job)")
+      .all()
+      .some((c) => c.name === "handoff"),
+  );
+  assert.equal(after.prepare("SELECT state FROM job").get().state, "queued");
+  assert.equal(
+    after
+      .prepare(
+        "SELECT count(*) n FROM sqlite_master WHERE name IN ('controller_session','task_request')",
+      )
+      .get().n,
+    0,
+  );
+  after.exec("DROP TRIGGER fail_upgrade");
+  after.close();
+  const recovered = new Queue(file, {}, { schedule: () => {} });
+  assert.equal(
+    recovered.db.prepare("PRAGMA user_version").get().user_version,
+    3,
+  );
+  assert.equal(recovered.list()[0].state, "interrupted");
+  assert.equal(recovered.db.prepare("SELECT prompt FROM job").get().prompt, "");
+  await recovered.close();
+});
+
+test("exact legacy partial upgrade is recoverable without repeating ALTER", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { chmodSync } = await import("node:fs");
+  const root = mkdtempSync(path.join(os.tmpdir(), "tandem-partial-upgrade-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "jobs.sqlite"),
+    db = new DatabaseSync(file);
+  db.exec(
+    "PRAGMA user_version=1; CREATE TABLE job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT); ALTER TABLE job ADD COLUMN handoff TEXT;",
+  );
+  db.close();
+  chmodSync(file, 0o600);
+  const q = new Queue(file, {});
+  assert.equal(q.db.prepare("PRAGMA user_version").get().user_version, 3);
+  await q.close();
+});

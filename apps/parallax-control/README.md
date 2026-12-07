@@ -111,8 +111,106 @@ Run `node --test apps/parallax-control/test/*.test.mjs` for real process and wir
 boundary tests. Parallax is not imported: protocol failures remain explicit.
 
 Login has no rate limiter; the local boundary requires a strong random token.
-Queue schema version 1 is explicit; unknown newer schemas fail closed.
+Queue schema version 3 is explicit; unknown newer schemas fail closed.
 
 If process-group signalling is refused, supervision attempts the owned leader
 directly. If that also fails the job reports `stop_failed` and keeps the worker
 occupied until the process actually closes; inspect processes manually.
+
+## Workspace handoff workflow
+
+The local controller now supports this concrete flow:
+
+1. Configure a local Parallax backend for each disposable registered workspace.
+   A configured executable profile may declare `"backend": "probe"` to bind its
+   continuation references to that backend. Keep the profile's `cwd` equal to the
+   workspace served by that backend. The controller cannot independently inspect
+   that backend's hidden workspace path: this mapping is an administrator assertion.
+2. Connect in the browser. Choose the workspace and create a Parallax task using
+   **New task goal**. Creation requires the separate private Parallax approval.
+   Alternatively load **Status**, choose an existing task ID and select it.
+3. Choose a fixed executable profile and explicitly queue the initial work. The
+   agent uses its own MCP approval and must save authored understanding before
+   ending. A zero process exit is not proof that an understanding was saved.
+4. Load Status and **Preview handoff**. Inspect the saved understanding, freshness
+   warnings and changes. To launch a successor, choose a profile configured for
+   this same workspace, check **Explicitly attach…**, and queue the next request.
+   Only the task ID, understanding ID and backend label enter the successor's
+   stdin, together with an instruction to validate them through its own approved
+   MCP connection. Browser-rendered reasoning is never copied automatically.
+5. Watch durable job status; cancel explicitly if needed. The optional **Take
+   ownership as Tandem** action transfers ownership to the controller, not the
+   successor agent. An agent continues using its own MCP session and atomic
+   takeover. Skip controller takeover when you want a direct agent-to-agent handoff.
+
+Task creation is journalled before dispatch. Reusing the same request ID and goal
+returns its saved response without creating another task, including after restart.
+Reusing the ID for a different workspace or goal is rejected. If dispatch may have
+succeeded but the response was lost, that request stays `task_creation_uncertain`:
+inspect Status and reconcile the task; do not issue a fresh ID blindly. This is
+at-most-once dispatch, not a distributed exactly-once transaction. The browser
+retains pending request IDs only while its page remains open; after reconnect or
+reload inspect durable Status/jobs before submitting anything again.
+
+Controller sessions are server-generated, persisted per backend and task, and
+reused when selecting a prior task after restart. A task-creation request has its
+own session so starting another task does not reuse an already-bound session.
+Client-supplied session IDs cannot override these identities. Mutating selection,
+creation and takeover operations are serialized per backend while in flight;
+Parallax remains authoritative for generation and freshness checks. All state
+belongs to the single authenticated local owner. This is not multi-user tenant
+isolation or remote team authorization.
+
+Queue schema 3 upgrades versions 0–2 in one transaction, including recovery updates and the version receipt. Failed migrations roll back; the exact pre-release partial-column state is also recoverable. It preserves existing acknowledged
+job metadata and legacy retry fingerprints. Back up the private queue before an
+upgrade. Unknown newer versions fail closed. Pending work becomes interrupted on
+restart and is never silently replayed. The UI polls durable snapshots; it does
+not infer completion from a socket event.
+
+### Actual app capability matrix
+
+| Client | Memory/handoff access | Controller launch/pause/control |
+| --- | --- | --- |
+| Codex desktop | Existing configured Parallax MCP connection | No desktop UI automation adapter; optional explicitly configured Codex executable profile is a separate CLI process |
+| Claude desktop / Claude Code app | Existing configured Parallax MCP connection | No desktop UI automation adapter; optional explicitly configured Claude Code executable profile is a separate CLI process |
+| Antigravity IDE | Existing configured Parallax MCP connection | No supported launch/pause adapter in this controller |
+| Foreground executable profile | Can use its own approved MCP tools if configured | Queue, status, timeout and process cancellation; no interactive pause/resume or OS sandbox |
+
+No CLI command or permission-bypass flag is preinstalled by this change. Provider
+sign-in, app availability, MCP permissions and worktree registration are separate
+requirements. Never point these profiles at a sensitive real checkout for the
+first test, and never tunnel this loopback controller directly to the public web.
+
+### Validation and remaining gates
+
+Run `node --test apps/parallax-control/test/*.test.mjs` using Node >=24.
+The tests exercise real child processes and loopback HTTP, version-one queue
+upgrade, persisted controller sessions, metadata-only workspace-bound references,
+creation replay/ambiguous-result fences, cancellation and interrupted restart.
+A test backend is used for controller wire tests; those are not proof of a real
+model completing work or of a desktop application being controllable.
+
+Before closing issue #3, record a real two-agent task continuation (actual agents,
+not protocol fixtures), inspect the saved successor understanding and changed
+files, then restart/reconnect and prove that acknowledged work was not duplicated.
+Hosted web authentication/remote workers, automatic worktree provisioning, artifact
+review and production recovery remain separate work. No live staging changes or
+production deployment are included here. The unrelated cloud Tandem source in
+this repository remains unchanged.
+
+An optional integration smoke also exercises a **real Parallax HTTP server** in a
+throwaway Git repository/store: task creation, an authored fixture save, controller
+selection/preview/takeover/read, controller shutdown/restart, preserved holder
+identity and unchanged ownership generation. It needs a Parallax source checkout
+with its source-compatible virtualenv and test fixtures, but never touches the
+active store or installed app configuration:
+
+```sh
+PARALLAX_SOURCE=/absolute/path/to/parallax \
+  /absolute/path/to/parallax/.venv/bin/python \
+  apps/parallax-control/test/real-parallax-smoke.py
+```
+
+This smoke passed against Parallax `43f0010` locally. It explicitly reports
+`actual_model_execution: false`; a real app-to-app task-success measurement remains
+an acceptance gate, rather than being inferred from synthetic understanding data.

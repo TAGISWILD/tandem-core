@@ -1,8 +1,9 @@
 const $ = (id) => document.getElementById(id);
 let selectionToken = null,
   previewBackend = null;
-const sessionIDs = new Map();
 let pendingJob = null;
+let linkedHandoff = null;
+let pendingCreation = null;
 async function api(route, body = {}) {
   const response = await fetch(route, {
     method: "POST",
@@ -41,7 +42,8 @@ async function snapshot() {
       const row = document.createElement("div");
       row.className = "job";
       const label = document.createElement("strong");
-      label.textContent = job.profile;
+      label.textContent =
+        job.profile + (job.handoff ? " · " + job.handoff.backend : "");
       const state = document.createElement("span");
       state.className = "state " + job.state;
       state.textContent = job.state;
@@ -50,7 +52,10 @@ async function snapshot() {
         job.id.slice(0, 8) +
         " · " +
         new Date(job.created).toLocaleTimeString() +
-        (job.reason ? " · " + job.reason : "");
+        (job.reason ? " · " + job.reason : "") +
+        (job.handoff
+          ? ` · task ${job.handoff.task_id} · understanding ${job.handoff.understanding_id}`
+          : "");
       const button = document.createElement("button");
       button.className = "secondary";
       const active = ["queued", "starting", "running"].includes(job.state);
@@ -89,21 +94,29 @@ $("job-form").onsubmit = (event) => {
   action(async () => {
     const profile = $("profile").value,
       prompt = $("prompt").value;
-    const key = JSON.stringify([profile, prompt]);
+    const handoff = $("use-handoff").checked ? linkedHandoff : null;
+    if ($("use-handoff").checked && !handoff)
+      throw new Error("Preview a saved understanding first");
+    const key = JSON.stringify([profile, prompt, handoff]);
     if (!pendingJob || pendingJob.key !== key)
       pendingJob = { key, id: crypto.randomUUID() };
-    await api("/api/jobs", { profile, prompt, request_id: pendingJob.id });
+    await api("/api/jobs", {
+      profile,
+      prompt,
+      handoff,
+      request_id: pendingJob.id,
+    });
     pendingJob = null;
     $("prompt").value = "";
+    $("use-handoff").checked = false;
     await snapshot();
   });
 };
 async function parallax(operation, args = {}, backend = $("backend").value) {
-  if (!sessionIDs.has(backend)) sessionIDs.set(backend, crypto.randomUUID());
   return api("/api/parallax", {
     backend,
     operation,
-    arguments: { session_id: sessionIDs.get(backend), ...args },
+    arguments: args,
   });
 }
 function renderHandoff(data) {
@@ -134,6 +147,15 @@ $("status").onclick = () =>
   action(async () => {
     const data = await parallax("status");
     const task = data.selected_task;
+    $("tasks").replaceChildren(
+      ...(data.open_tasks ?? []).map((task) => {
+        const option = document.createElement("option");
+        option.value = task.task_id;
+        option.textContent = `${task.task_id} · ${task.state}`;
+        return option;
+      }),
+    );
+    if (task) $("tasks").value = task.task_id;
     $("handoff").textContent = task
       ? `Task ${task.task_id}\n${task.state} · ownership generation ${task.holder_generation}\nHolder: ${task.holder?.adapter ?? "none"}\nPreview the handoff to inspect saved understanding.`
       : "No task selected in this workspace.";
@@ -146,11 +168,57 @@ $("preview").onclick = () =>
     const data = await parallax("preview", {}, backend);
     if ($("backend").value !== backend) return;
     renderHandoff(data);
+    linkedHandoff =
+      data.task_id && data.understanding?.understanding_id
+        ? {
+            backend,
+            task_id: data.task_id,
+            understanding_id: data.understanding.understanding_id,
+          }
+        : null;
+    $("handoff-reference").textContent = linkedHandoff
+      ? `Reference: task ${linkedHandoff.task_id} / understanding ${linkedHandoff.understanding_id}`
+      : "No saved understanding reference in this preview.";
     selectionToken = data.selection_token;
     previewBackend = backend;
     $("accept").disabled = !selectionToken;
   });
+$("create-task-form").onsubmit = (event) => {
+  event.preventDefault();
+  action(async () => {
+    const backend = $("backend").value;
+    const goal = $("goal").value;
+    const key = JSON.stringify([backend, goal]);
+    if (!pendingCreation || pendingCreation.key !== key)
+      pendingCreation = { key, id: crypto.randomUUID() };
+    await api("/api/parallax", {
+      backend,
+      operation: "start",
+      arguments: { goal },
+      request_id: pendingCreation.id,
+    });
+    pendingCreation = null;
+    $("goal").value = "";
+    $("backend").onchange();
+    message(
+      "Task created. Queue its first agent, then preview the understanding it saves.",
+    );
+  });
+};
+$("select-task").onclick = () =>
+  action(async () => {
+    if (!$("tasks").value) throw new Error("Load status first");
+    await parallax("select", { task_id: $("tasks").value });
+    $("backend").onchange();
+    message(
+      "Task selected. Preview its current understanding before continuing.",
+    );
+  });
 $("backend").onchange = () => {
+  linkedHandoff = null;
+  $("use-handoff").checked = false;
+  $("handoff-reference").textContent =
+    "Preview a saved understanding to attach its ID.";
   selectionToken = null;
   $("accept").disabled = true;
   $("handoff").textContent = "Select a workspace to inspect.";
@@ -172,6 +240,8 @@ $("logout").onclick = () =>
     $("login").hidden = false;
     $("jobs").replaceChildren();
     $("handoff").textContent = "";
+    $("backend").onchange();
+    pendingJob = null;
   });
 setInterval(() => {
   if (!$("workspace").hidden) action(snapshot);

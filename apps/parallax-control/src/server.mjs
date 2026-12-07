@@ -43,7 +43,11 @@ export function makeServer(config, queue) {
       return [id, fixedBackend(b)];
     }),
   );
+  for (const profile of queue.profileList())
+    if (profile.backend !== null && !backends.has(profile.backend))
+      throw new Error("Profile backend is not configured");
   const sessions = new Map();
+  const busyBackends = new Set();
   const assets = new Map([
     ["/", ["text/html", readFileSync(path.join(here, "index.html"))]],
     ["/app.js", ["text/javascript", readFileSync(path.join(here, "app.js"))]],
@@ -124,6 +128,7 @@ export function makeServer(config, queue) {
       send(401, { error: "unauthorized" });
       return;
     }
+    let releaseBackend = null;
     try {
       const chunks = [];
       let size = 0;
@@ -177,10 +182,12 @@ export function makeServer(config, queue) {
       if (req.url === "/api/jobs") {
         if (
           Object.keys(body).some(
-            (k) => !["profile", "prompt", "request_id"].includes(k),
+            (k) => !["profile", "prompt", "request_id", "handoff"].includes(k),
           )
         )
           throw new Error("invalid_fields");
+        if (body.handoff && !backends.has(body.handoff.backend))
+          throw new Error("invalid_handoff");
         send(202, queue.enqueue(body));
         return;
       }
@@ -200,13 +207,16 @@ export function makeServer(config, queue) {
         // never a URL, token, workspace, provider, shell command or approval.
         if (
           Object.keys(body).some(
-            (k) => !["backend", "operation", "arguments"].includes(k),
+            (k) =>
+              !["backend", "operation", "arguments", "request_id"].includes(k),
           )
         )
           throw new Error("invalid_fields");
         const backend = backends.get(body.backend);
         const routes = {
           status: "/v1/status",
+          select: "/v1/tasks/select",
+          start: "/v1/tasks/start",
           preview: "/v1/continue/preview",
           accept: "/v1/continue/accept",
           read: "/v1/understanding/read",
@@ -219,13 +229,52 @@ export function makeServer(config, queue) {
           Array.isArray(body.arguments)
         )
           throw new Error("invalid_backend_operation");
+        let session = queue.sessionFor(body.backend);
+        if (["start", "select", "accept"].includes(body.operation)) {
+          if (busyBackends.has(body.backend)) throw new Error("workspace_busy");
+          busyBackends.add(body.backend);
+          releaseBackend = body.backend;
+        }
+        if (body.operation === "start") {
+          if (
+            Object.keys(body.arguments).some(
+              (k) => !["goal", "session_id"].includes(k),
+            )
+          )
+            throw new Error("invalid_fields");
+          const prior = queue.claimTaskRequest(
+            body.request_id,
+            body.backend,
+            body.arguments.goal,
+          );
+          if (prior) {
+            send(prior.status, prior.payload);
+            return;
+          }
+          session = queue.sessionFor(
+            body.backend + ":create:" + body.request_id,
+          );
+        }
+        if (body.operation === "select") {
+          if (
+            typeof body.arguments.task_id !== "string" ||
+            !/^[a-zA-Z0-9_-]{1,64}$/.test(body.arguments.task_id)
+          )
+            throw new Error("invalid_request");
+          session = queue.sessionFor(
+            body.backend + ":task:" + body.arguments.task_id,
+          );
+        }
         const reply = await fetch(backend.url + routes[body.operation], {
           method: "POST",
           headers: {
             Authorization: "Bearer " + backend.token,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(body.arguments),
+          body: JSON.stringify({
+            ...body.arguments,
+            session_id: session,
+          }),
           signal: AbortSignal.timeout(15000),
           redirect: "error",
         });
@@ -244,6 +293,15 @@ export function makeServer(config, queue) {
           parts.push(value);
         }
         const payload = JSON.parse(Buffer.concat(parts).toString("utf8"));
+        if (reply.ok && ["start", "select"].includes(body.operation)) {
+          const task = payload.task_id ?? payload.selected_task?.task_id;
+          if (typeof task !== "string")
+            throw new Error("invalid_backend_reply");
+          queue.setSession(body.backend, session);
+          queue.setSession(body.backend + ":task:" + task, session);
+        }
+        if (body.operation === "start")
+          queue.finishTaskRequest(body.request_id, reply.status, payload);
         send(reply.status, payload);
         return;
       }
@@ -251,6 +309,9 @@ export function makeServer(config, queue) {
     } catch (e) {
       const known = new Set([
         "invalid_job",
+        "invalid_handoff",
+        "task_creation_uncertain",
+        "workspace_busy",
         "request_id_reused",
         "queue_full",
         "job_not_found",
@@ -259,9 +320,16 @@ export function makeServer(config, queue) {
         "invalid_fields",
         "invalid_backend_operation",
       ]);
-      send(400, {
-        error: known.has(e.message) ? e.message : "request_unavailable",
-      });
+      send(
+        ["task_creation_uncertain", "workspace_busy"].includes(e.message)
+          ? 409
+          : 400,
+        {
+          error: known.has(e.message) ? e.message : "request_unavailable",
+        },
+      );
+    } finally {
+      if (releaseBackend) busyBackends.delete(releaseBackend);
     }
   });
   server.requestTimeout = 10000;
