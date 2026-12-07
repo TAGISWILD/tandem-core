@@ -8,6 +8,9 @@ The deployment uses the `ethiccode-ssh` host alias.
 
 Application source: `4efb9971661eff515096185011ee8291a859cca2`.
 Release checkout: `/home/chauhan/tandem-releases/4efb997`.
+The `/home/chauhan/tandem-current` symlink identifies this active release.
+For service operations, use this directory and both Compose files:
+`docker compose -f docker-compose.yml -f compose.host.yml <command>`.
 The prior `/home/chauhan/tandem` checkout remains available and unchanged except
 for Git fetch/worktree metadata. The release reconciles its `storm-staging`
 source (`357eb9a`) with Parallax main (`5d64642`). GitHub sign-in, repository
@@ -57,6 +60,10 @@ the isolated full M3 acceptance run, not against existing user data.
 All five recreated services retain `restart: unless-stopped`. The orchestrator
 started its merge queue and upstream workers; the gateway resumed its outbox
 consumer. No local controller endpoint was exposed.
+
+Post-deployment snapshot `20261207T191406Z-a3af3276b0b3` also restored
+successfully in isolation: 53 tables, five sequences, 7.327 seconds.
+The backup timer remains active and no drill containers were left behind.
 
 ## Rollback
 
