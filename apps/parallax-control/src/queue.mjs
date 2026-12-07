@@ -43,6 +43,7 @@ export class Queue {
         args: [...raw.args],
         timeout,
         label: String(raw.label ?? id).slice(0, 80),
+        backend: raw.backend ?? null,
       });
     }
     const parent = path.dirname(database);
@@ -68,13 +69,24 @@ export class Queue {
       this.db = new DatabaseSync(database);
       chmodSync(database, 0o600);
       const version = this.db.prepare("PRAGMA user_version").get().user_version;
-      if (version !== 0 && version !== 1)
+      if (![0, 1, 2, 3].includes(version))
         throw new Error("Unsupported queue version");
       this.db
-        .exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000; PRAGMA secure_delete=ON; PRAGMA user_version=1;
+        .exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS job (id TEXT PRIMARY KEY, request_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, profile TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL, created TEXT NOT NULL, ended TEXT, exit_code INTEGER, reason TEXT);
+      CREATE TABLE IF NOT EXISTS controller_session (backend TEXT PRIMARY KEY, session_id TEXT NOT NULL);
       UPDATE job SET state='interrupted', prompt='', ended=datetime('now'), reason='controller_restarted' WHERE state IN ('queued','starting','running');`);
+      this.db.exec(
+        "CREATE TABLE IF NOT EXISTS task_request (request_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT, status INTEGER)",
+      );
+      if (version < 2) {
+        this.db.exec(
+          "BEGIN IMMEDIATE; ALTER TABLE job ADD COLUMN handoff TEXT; COMMIT;",
+        );
+      }
+      this.db.exec("PRAGMA user_version=3");
     } catch (error) {
+      this.db?.close();
       closeSync(this.lease);
       unlinkSync(this.leasePath);
       throw error;
@@ -85,17 +97,75 @@ export class Queue {
     this.schedule =
       options.schedule ?? (() => queueMicrotask(() => this.pump()));
   }
+  sessionFor(backend) {
+    const prior = this.db
+      .prepare("SELECT session_id FROM controller_session WHERE backend=?")
+      .get(backend);
+    if (prior) return prior.session_id;
+    const id = randomUUID();
+    this.db
+      .prepare("INSERT INTO controller_session VALUES (?,?)")
+      .run(backend, id);
+    return id;
+  }
+  setSession(backend, id) {
+    this.db
+      .prepare(
+        "INSERT INTO controller_session VALUES (?,?) ON CONFLICT(backend) DO UPDATE SET session_id=excluded.session_id",
+      )
+      .run(backend, id);
+  }
+  claimTaskRequest(request, backend, goal) {
+    if (
+      !/^[a-zA-Z0-9_-]{16,80}$/.test(request ?? "") ||
+      typeof goal !== "string" ||
+      !goal.trim() ||
+      goal.length > 4096
+    )
+      throw new Error("invalid_request");
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([backend, goal]))
+      .digest("hex");
+    const prior = this.db
+      .prepare("SELECT * FROM task_request WHERE request_key=?")
+      .get(request);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint)
+        throw new Error("request_id_reused");
+      if (prior.response === null) throw new Error("task_creation_uncertain");
+      return { status: prior.status, payload: JSON.parse(prior.response) };
+    }
+    this.db
+      .prepare("INSERT INTO task_request VALUES (?,?,NULL,NULL)")
+      .run(request, fingerprint);
+    return null;
+  }
+  finishTaskRequest(request, status, payload) {
+    this.db
+      .prepare(
+        "UPDATE task_request SET status=?,response=? WHERE request_key=?",
+      )
+      .run(status, JSON.stringify(payload), request);
+  }
   list() {
     return this.db
       .prepare(
-        "SELECT id,profile,state,created,ended,exit_code,reason FROM job ORDER BY created DESC,id DESC LIMIT 100",
+        "SELECT id,profile,state,created,ended,exit_code,reason,handoff FROM job ORDER BY created DESC,id DESC LIMIT 100",
       )
-      .all();
+      .all()
+      .map((row) => ({
+        ...row,
+        handoff: row.handoff ? JSON.parse(row.handoff) : null,
+      }));
   }
   profileList() {
-    return [...this.profiles].map(([id, p]) => ({ id, label: p.label }));
+    return [...this.profiles].map(([id, p]) => ({
+      id,
+      label: p.label,
+      backend: p.backend,
+    }));
   }
-  enqueue({ profile, prompt, request_id }) {
+  enqueue({ profile, prompt, request_id, handoff = null }) {
     if (
       this.closed ||
       !this.profiles.has(profile) ||
@@ -105,8 +175,25 @@ export class Queue {
       !/^[a-zA-Z0-9_-]{16,80}$/.test(request_id ?? "")
     )
       throw new Error("invalid_job");
+    if (
+      handoff !== null &&
+      (typeof handoff !== "object" ||
+        Array.isArray(handoff) ||
+        Object.keys(handoff).sort().join(",") !==
+          "backend,task_id,understanding_id" ||
+        handoff.backend !== this.profiles.get(profile).backend ||
+        !/^[a-z][a-z0-9_-]{0,47}$/.test(handoff.backend ?? "") ||
+        ![handoff.task_id, handoff.understanding_id].every(
+          (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(id),
+        ))
+    )
+      throw new Error("invalid_handoff");
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([profile, prompt]))
+      .update(
+        JSON.stringify(
+          handoff === null ? [profile, prompt] : [profile, prompt, handoff],
+        ),
+      )
       .digest("hex");
     const prior = this.db
       .prepare("SELECT id,fingerprint FROM job WHERE request_key=?")
@@ -126,7 +213,9 @@ export class Queue {
       throw new Error("queue_full");
     const id = randomUUID();
     this.db
-      .prepare("INSERT INTO job VALUES (?,?,?,?,?,'queued',?,NULL,NULL,NULL)")
+      .prepare(
+        "INSERT INTO job (id,request_key,fingerprint,profile,prompt,state,created,handoff) VALUES (?,?,?,?,?,'queued',?,?)",
+      )
       .run(
         id,
         request_id,
@@ -134,6 +223,7 @@ export class Queue {
         profile,
         prompt,
         new Date().toISOString(),
+        handoff === null ? null : JSON.stringify(handoff),
       );
     this.schedule();
     return { id, duplicate: false };
@@ -289,7 +379,11 @@ export class Queue {
           this.onClosed?.();
         }
       });
-      child.stdin.end(job.prompt);
+      const reference = job.handoff ? JSON.parse(job.handoff) : null;
+      const instruction = reference
+        ? `Parallax continuation reference (metadata only): ${JSON.stringify(reference)}\nUse your own approved Parallax MCP connection in this configured workspace. Inspect this task and understanding ID, check freshness and ownership, and request continuation explicitly. Do not assume this reference grants access or ownership. If IDs or workspace do not match, stop. Save your updated understanding before finishing.\n\nUser request:\n`
+        : "";
+      child.stdin.end(instruction + job.prompt);
     } catch {
       this.db
         .prepare(

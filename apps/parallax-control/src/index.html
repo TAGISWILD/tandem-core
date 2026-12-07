@@ -54,7 +54,15 @@
                   placeholder="Describe the work. Use the agent’s Parallax MCP tools to read or continue the selected task."
                   required
                 ></textarea></label
-              ><button>Queue task</button>
+              ><label
+                ><input id="use-handoff" type="checkbox" /> Explicitly attach
+                the previewed task and understanding IDs to this agent's stdin
+                request</label
+              >
+              <p id="handoff-reference" class="muted">
+                Preview a saved understanding to attach its ID.
+              </p>
+              <button>Queue task</button>
             </form>
             <p class="muted">
               Finished jobs keep status only. Command output is discarded.
@@ -64,6 +72,17 @@
           <section>
             <h2>Inspect a Parallax handoff</h2>
             <label>Local workspace<select id="backend"></select></label>
+            <form id="create-task-form">
+              <label
+                >New task goal<input id="goal" maxlength="4096" required
+              /></label>
+              <button>Create Parallax task</button>
+            </form>
+            <p class="muted">
+              Creation changes the selected task. If a response is lost, retry
+              the unchanged request; an uncertain result requires Status
+              inspection, never blind creation of another task.
+            </p>
             <div class="actions">
               <button id="status" class="secondary">Status</button
               ><button id="preview" class="secondary">Preview handoff</button>
@@ -72,6 +91,10 @@
               Content needs Parallax’s separate approval for this controller.
               Preview does not take ownership.
             </p>
+            <label
+              >Existing task (load Status first)<select id="tasks"></select
+            ></label>
+            <button id="select-task" class="secondary">Select task</button>
             <pre id="handoff" tabindex="0">Select a workspace to inspect.</pre>
             <button id="accept" class="secondary" disabled>
               Take ownership as Tandem
