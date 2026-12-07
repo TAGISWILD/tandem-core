@@ -1,7 +1,6 @@
 [Unit]
 Description=Private local Tandem logical snapshot (not PITR)
-After=docker.service
-Requires=docker.service
+After=network.target
 
 [Service]
 Type=oneshot

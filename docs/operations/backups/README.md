@@ -29,7 +29,7 @@ sudo systemctl status tandem-backup.service --no-pager
 sudo journalctl -u tandem-backup.service --since today --no-pager
 ```
 
-The timer targets every five minutes with up to ten seconds jitter, one persistent catch-up run after downtime, and a 15-minute service deadline. This schedule alone does not establish an RPO: failures, dump duration and host downtime must be measured and alerted. No monitoring integration is installed by this baseline. Arrange an external alert for missing completed snapshots beyond the accepted freshness threshold and low disk space; verify it can wake an owner. Budget storage for at least 2,304 dumps over eight days, plus filesystem overhead, globals and reserve. Measure actual compressed dump size and free disk, rather than assuming database size equals archive size.
+The service does not require a specifically named Docker systemd unit, so it also works with snap-managed Docker. Docker availability is checked by the snapshot command itself; an unavailable daemon fails the run without publishing a snapshot. The timer targets every five minutes with up to ten seconds jitter, one persistent catch-up run after downtime, and a 15-minute service deadline. This schedule alone does not establish an RPO: failures, dump duration and host downtime must be measured and alerted. No monitoring integration is installed by this baseline. Arrange an external alert for missing completed snapshots beyond the accepted freshness threshold and low disk space; verify it can wake an owner. Budget storage for at least 2,304 dumps over eight days, plus filesystem overhead, globals and reserve. Measure actual compressed dump size and free disk, rather than assuming database size equals archive size.
 
 ## Isolated restore drill
 
