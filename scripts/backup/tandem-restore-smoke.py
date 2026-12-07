@@ -61,6 +61,17 @@ def restore(path):
                 time.sleep(1)
         else:
             raise RuntimeError('isolated restore database did not become ready')
+        roles = metadata.get('role_names')
+        if not isinstance(roles, list) or len(roles) > 4096 or any(not isinstance(r, str) or not r or '\x00' in r or len(r.encode()) > 63 for r in roles):
+            raise RuntimeError('invalid source role inventory')
+        existing = json.loads(command(['exec', container, 'psql', '-XAtw', '-U', 'postgres', '-d', 'restore', '-c',
+                                       'SELECT json_agg(rolname)::text FROM pg_roles;']))
+        for role in roles:
+            if role not in existing:
+                # A single SQL identifier, never a literal or executable statement.
+                identifier = '"' + role.replace('"', '""') + '"'
+                command(['exec', container, 'psql', '-XAtw', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'restore', '-c',
+                         'CREATE ROLE ' + identifier + ' NOLOGIN;'])
         command(['exec', '-i', container, 'pg_restore', '--exit-on-error', '--no-owner', '--no-privileges',
                  '--no-password', '-U', 'postgres', '-d', 'restore'], data=(path / 'database.dump').read_bytes(), timeout=600)
         counts = command(['exec', container, 'psql', '-XAtw', '-U', 'postgres', '-d', 'restore', '-c',

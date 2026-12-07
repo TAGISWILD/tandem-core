@@ -45,6 +45,8 @@ class BackupTests(unittest.TestCase):
             output.write(b'private-role-hashes-fixture')
         elif 'SELECT pg_database_size(current_database());' in args:
             return b'11000000\n'
+        elif 'SELECT coalesce(json_agg(rolname ORDER BY rolname)' in ' '.join(args):
+            return b'["postgres","tandem_web","a\\\"; DROP ROLE postgres; --"]'
         else:
             return b'16.12\n'
         return b''
@@ -147,6 +149,10 @@ class BackupTests(unittest.TestCase):
                 self.assertIn('--memory', args)
                 label = args[args.index('--label') + 1].split('=', 1)[1]
                 return 'owned-container-id'
+            if 'SELECT json_agg(rolname)::text FROM pg_roles;' in args:
+                return '["postgres"]'
+            if any(arg.startswith('CREATE ROLE') for arg in args):
+                self.assertIn(args[-1], ['CREATE ROLE "tandem_web" NOLOGIN;', 'CREATE ROLE "a""; DROP ROLE postgres; --" NOLOGIN;'])
             if 'pg_restore' in args:
                 self.assertIn('--no-owner', args)
                 self.assertIn('--no-privileges', args)

@@ -149,7 +149,8 @@ def run(cfg):
             # Includes role password hashes; this artifact must remain private.
             capture(cfg, stage, 'globals.sql', ['pg_dumpall', '--globals-only', '--no-password', '--lock-wait-timeout=10s', '-U', cfg['user']])
             version = docker(cfg, ['exec', cfg['container'], 'psql', '-XAtw', '-U', cfg['user'], '-d', cfg['database'], '-c', 'SHOW server_version;']).decode().strip()
-            metadata = dict(format=1, kind='logical-not-pitr', container=cfg['container'], database=cfg['database'], server_version=version,
+            roles = json.loads(docker(cfg, ['exec', cfg['container'], 'psql', '-XAtw', '-U', cfg['user'], '-d', cfg['database'], '-c', "SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text FROM pg_roles;"]).decode())
+            metadata = dict(role_names=roles, format=1, kind='logical-not-pitr', container=cfg['container'], database=cfg['database'], server_version=version,
                             started_at=started.isoformat(), completed_at=dt.datetime.now(dt.timezone.utc).isoformat())
             write_private(stage / 'metadata.json', (json.dumps(metadata, sort_keys=True) + '\n').encode())
             sums = ''.join(hashlib.sha256((stage / file).read_bytes()).hexdigest() + '  ' + file + '\n' for file in ('database.dump', 'globals.sql', 'metadata.json'))
