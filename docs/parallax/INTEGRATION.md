@@ -1,9 +1,11 @@
 # Tandem within Parallax
 
-Status: source integration complete, 2026-12-08; production acceptance remains
-open. PRs #4 and #5 are merged. This document supersedes the
-standalone phase/status claims in PLAN.md and the original technical specification.
-It does not certify a deployed release or close the operational acceptance gates.
+Status: receipt recovery is merged and deployed, verified on 2026-12-10 IST.
+PRs #4–#8 are merged. Full PostgreSQL 16 M3 acceptance and authenticated public
+receipt checks passed; see [current hosting evidence](HOSTING.md). The installed
+Parallax runtime and full production recovery remain separate acceptance items.
+This document supersedes the standalone phase/status claims in PLAN.md and the
+original technical specification.
 
 ## Ownership and boundaries
 
@@ -159,8 +161,8 @@ certification. No model/provider execution is involved.
 
 ## Release gates that remain open
 
-- Run hosted PostgreSQL 16 Stage C acceptance against these exact integrated
-  sources, including two-client rebuild and scheduled purge; zero skipped cases.
+- Repeat complete PostgreSQL 16 acceptance for future source changes. The receipt
+  release passed 10 M3 scenarios with zero skips; this is recorded in HOSTING.md.
 - Record real agents completing a task continuation, inspect the successor's
   saved understanding and files, and prove restart/reconnect does not duplicate
   acknowledged work. Synthetic authored fixtures do not close
@@ -169,9 +171,9 @@ certification. No model/provider execution is involved.
   ordinary write loss <=15 minutes, reopen <=2 hours, and zero lost acknowledged
   deletions/revocations. Local logical snapshots alone do not close
   [issue #2](https://github.com/TAGISWILD/tandem-core/issues/2).
-- Review, publish and merge the candidate, then deploy and verify deliberately.
-  No production deployment is implied by local checks. The existing worktrees
-  and live services have not been changed by this integration work.
+- Cut over the installed Parallax runtime and local stores only under their
+  matching reviewed migration procedure. The receipt server release is deployed;
+  it did not upgrade desktop app configuration or local memory stores.
 
 Remote multi-user orchestration, desktop launch/pause adapters, automatic worktree
 provisioning and artifact approval remain separate features. They are not claimed

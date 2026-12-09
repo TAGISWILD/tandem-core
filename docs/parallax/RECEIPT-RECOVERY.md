@@ -2,8 +2,9 @@
 
 Candidate base: Tandem `8543315890332b793baa9ebec0bbdca78849dec3`.
 Client and upstream patch: Parallax `a6e26bcb8a729bd4889cac5b7172b2371ffa6d0c`
-(PR #36). Checked on 2026-12-09. This is candidate evidence, not a deployment
-or a certification of the installed Parallax runtime.
+(PR #36). Initially checked on 2026-12-09. The deployed release and subsequent recovery
+evidence are in [HOSTING.md](HOSTING.md). These checks do not certify the
+installed Parallax runtime.
 
 ## Problem and behavior
 
@@ -37,9 +38,9 @@ does not extend mutation replay authorization. An absent receipt remains ambiguo
   malformed and content-bearing request bodies, non-submit tickets, ticket
   expiry, expired-but-unpruned metadata, receipt pruning, and unchanged publication-revision/feed counts.
 
-The HTTP tests run as part of the M3 operation-replay scenario. A PostgreSQL 18
-M3 pass plus PostgreSQL 16 SQL checks does not replace full M3 HTTP acceptance
-on PostgreSQL 16 at deployment time. Rust service sources are unchanged; the
+The HTTP tests run as part of the M3 operation-replay scenario. The candidate later passed full M3 on PostgreSQL 16.16: 10 passed in 119.60
+seconds, zero skipped. Deployment, public HTTPS validation and off-host SQL+web
+recovery evidence are recorded in [HOSTING.md](HOSTING.md). Rust service sources are unchanged; the
 native run reused the previously built matching orchestrator binary.
 
 ## Rollout boundaries
@@ -53,7 +54,7 @@ Keep the previous app images for rollback; do not roll back the live schema.
 
 The current installed Parallax runtime/store must follow its own reviewed
 cutover. No app configuration or local memory store was upgraded by these tests.
-Real model-to-model continuation and the off-host/seven-day/full-application
+Real model-to-model continuation and the always-on off-host/seven-day/full-application
 recovery gates remain separate. Tandem backup issue #2 remains open.
 
 ## Independent code review
