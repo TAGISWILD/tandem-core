@@ -35,5 +35,17 @@
       "path": "build docs/patches/P6-S07-tandem-withdrawal-deletion-recovery.patch",
       "sha256": "91ed7bfe856e04f1d9563daedbe01b70c2686dd8c36576cf169a688717ddc882"
     }
+  ],
+  "extensions": [
+    {
+      "revision": "a6e26bcb8a729bd4889cac5b7172b2371ffa6d0c",
+      "tandem_base": "8543315890332b793baa9ebec0bbdca78849dec3",
+      "files": [
+        {
+          "path": "build docs/patches/P6-S08-tandem-operation-receipts.patch",
+          "sha256": "d66960f1c065b20ee033b828e69c0a1fa5cb39f963731ea0afc89acabc799e72"
+        }
+      ]
+    }
   ]
 }
