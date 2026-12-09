@@ -2,6 +2,12 @@
 
 This baseline takes a consistent logical snapshot of `tandem` every five minutes without restarting or changing PostgreSQL. It is a first recovery layer, **not WAL archiving, PITR, an off-host backup, or proof of the seven-day requirement**. Existing PostgreSQL settings stay unchanged. The database snapshot and role globals are separate captures; they are not a jointly atomic cluster backup.
 
+An encrypted off-host copy and a fuller SQL+web restore were added on 2026-12-10
+IST; see [the release evidence](../../parallax/HOSTING.md#receipt-recovery-release).
+The off-host target is currently an operator Mac, with availability limitations.
+The local snapshot baseline described here remains unchanged, and backup issue
+#2 remains open for historical coverage, PITR and complete application recovery.
+
 ## Install and prove one snapshot
 
 Use a reviewed checkout on `storm` and an operator account with sudo. `scripts/backup/install.sh` installs private directories, a fixed JSON config and systemd files, but deliberately does not enable a timer or start a service. Existing config is preserved. Before replacing an existing installation, copy its scripts, config and units into a root-only rollback directory.
