@@ -88,6 +88,32 @@ The team API is `/api/parallax/v1`. The local controller's upstream
 `/v1/tasks/*` and `/v1/continue/*` protocol is a different boundary. The general
 legacy Tandem event fallback is not the publication feed.
 
+## Quarantine-safe submission reconciliation
+
+Parallax PR [#36](https://github.com/TAGISWILD/parallax/pull/36) needs
+`POST /api/parallax/v1/ops/receipt` to resolve an uncertain submission without
+sending its projection again. This matters when the local source was quarantined
+or withdrawn after the original request reached Tandem. The S08 extension and
+its exact upstream patch hash are recorded separately in `upstream.json`; the
+original S01–S07 import remains unchanged.
+
+Apply `20261207120000_parallax_submission_receipt.sql` before deploying the route.
+The request contains only `scope` and `operation_id`. A current publish-scoped
+human session can read only its own submit receipt within its workspace and
+repository. The response contains the ticket, result and object version, never
+projection content. Other publishers, repository mismatches, non-submit operations
+and absent or pruned receipts return `receipt: null`. Missing publish permission,
+revoked credentials and suspended serving remain unauthorized.
+
+A retained receipt remains readable after its operation ticket expires, including
+when its own `expires_at` has passed but physical pruning has not run.
+Expiry closes mutation replay; this endpoint intentionally follows physical
+metadata retention, not replay authorization. A null
+receipt does not prove that an operation never committed, and this endpoint does
+not resubmit, withdraw or approve anything. The Parallax client must keep its
+uncertain-delivery guard until it can reconcile safely. Server rollout alone does
+not migrate an installed Parallax store or upgrade its configured runtime.
+
 ## Validation
 
 See [review and validation evidence](REVIEW.md) for exact heads, results and limits.
