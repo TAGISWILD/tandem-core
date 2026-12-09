@@ -105,7 +105,10 @@ projection content. Other publishers, repository mismatches, non-submit operatio
 and absent or pruned receipts return `receipt: null`. Missing publish permission,
 revoked credentials and suspended serving remain unauthorized.
 
-A retained receipt remains readable after its operation ticket expires. A null
+A retained receipt remains readable after its operation ticket expires, including
+when its own `expires_at` has passed but physical pruning has not run.
+Expiry closes mutation replay; this endpoint intentionally follows physical
+metadata retention, not replay authorization. A null
 receipt does not prove that an operation never committed, and this endpoint does
 not resubmit, withdraw or approve anything. The Parallax client must keep its
 uncertain-delivery guard until it can reconcile safely. Server rollout alone does

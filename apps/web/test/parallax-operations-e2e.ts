@@ -93,7 +93,32 @@ test("publication mutations preserve one committed result across replay", async 
   assert.equal((await post("ops/receipt", "invalid-bearer", receiptRequest, 401)).error, "unauthorised");
   assert.equal((await post("ops/receipt", author, { ...receiptRequest, projection: proposal.projection }, 400)).error, "invalid_operation");
   assert.equal((await post("ops/receipt", author, { scope, operation_id: "not-a-ticket" }, 400)).error, "invalid_operation");
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM parallax.operation_receipt WHERE operation_id = $1 AND action = 'register_source'", [registerId])).rows[0].count, 1);
   assert.deepEqual(await post("ops/receipt", author, { scope, operation_id: registerId }, 200), { operation_id: registerId, receipt: null });
+  // Reauthorize every read, including a retained receipt owned by this principal.
+  await db.query("UPDATE api_token SET revoked_at = now() WHERE hash = sha256($1)", [author]);
+  assert.equal((await post("ops/receipt", author, receiptRequest, 401)).error, "unauthorised");
+  await db.query("UPDATE api_token SET revoked_at = NULL WHERE hash = sha256($1)", [author]);
+  for (const kind of ["pat", "web_session", "agent", "service"]) {
+    await db.query("UPDATE api_token SET kind = $1 WHERE hash = sha256($2)", [kind, author]);
+    assert.equal((await post("ops/receipt", author, receiptRequest, 401)).error, "unauthorised");
+  }
+  await db.query("UPDATE api_token SET kind = 'cli_session' WHERE hash = sha256($1)", [author]);
+  await db.query("UPDATE parallax.workspace_state SET serving_suspended = true WHERE workspace_id = $1", [workspace]);
+  assert.equal((await post("ops/receipt", author, receiptRequest, 401)).error, "unauthorised");
+  await db.query("UPDATE parallax.workspace_state SET serving_suspended = false WHERE workspace_id = $1", [workspace]);
+  await db.query("UPDATE membership SET role = 'viewer' WHERE workspace_id = $1 AND principal_id = $2",
+    [workspace, "02000000-0000-4000-8000-000000000011"]);
+  assert.equal((await post("ops/receipt", author, receiptRequest, 401)).error, "unauthorised");
+  await db.query("DELETE FROM membership WHERE workspace_id = $1 AND principal_id = $2",
+    [workspace, "02000000-0000-4000-8000-000000000011"]);
+  assert.equal((await post("ops/receipt", author, receiptRequest, 401)).error, "unauthorised");
+  await db.query("INSERT INTO membership (workspace_id, principal_id, role) VALUES ($1, $2, 'admin')",
+    [workspace, "02000000-0000-4000-8000-000000000011"]);
+  await db.query("UPDATE principal SET kind = 'agent' WHERE id = $1", ["02000000-0000-4000-8000-000000000011"]);
+  assert.equal((await post("ops/receipt", author, receiptRequest, 401)).error, "unauthorised");
+  await db.query("UPDATE principal SET kind = 'human' WHERE id = $1", ["02000000-0000-4000-8000-000000000011"]);
+  assert.equal((await post("ops/receipt", author, receiptRequest, 200)).receipt.result, "applied");
   assert.equal((await post("ops", reviewer, submit, 401)).error, "unauthorised");
   await get(publication, 404);
 
@@ -154,6 +179,10 @@ test("publication mutations preserve one committed result across replay", async 
   });
   await db.query("UPDATE parallax.operation_receipt SET recorded_at = now() - interval '2 seconds', expires_at = now() - interval '1 second' WHERE operation_id = $1",
     [submitId]);
+  // expires_at closes request replay; physically retained metadata is still readable.
+  assert.deepEqual(await post("ops/receipt", author, receiptRequest, 200), {
+    operation_id: submitId, receipt: { result: "applied", object_version: 1 },
+  });
   assert.deepEqual(await post("ops", author, submit, 410), { error: "operation_expired", reconcile: true });
   await ticket(author);
   assert.equal((await db.query("SELECT count(*)::int AS count FROM parallax.operation_receipt WHERE operation_id = $1", [submitId])).rows[0].count, 0);
